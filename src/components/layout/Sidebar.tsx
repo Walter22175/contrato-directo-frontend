@@ -108,6 +108,11 @@ const adminLinks = [
   { href: '/dashboard/configuracion', label: 'Configuración', icon: Settings },
 ];
 
+const adminClienteLinks = [
+  { href: '/mensajeria', label: 'Transacciones', icon: ShoppingCart },
+  { href: '/dashboard/transacciones', label: 'Mis Transacciones', icon: CreditCard },
+];
+
 export default function Sidebar({ role = 'cliente' }: { role?: string }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -116,12 +121,15 @@ export default function Sidebar({ role = 'cliente' }: { role?: string }) {
   const abierta = useUiStore((s) => s.sidebarAbierta);
   const cerrar = useUiStore((s) => s.cerrarSidebar);
   const roles = getRolesActivos(user);
+  const esSuperAdmin = roles.some((r) => r === 'super_admin');
   const adminLinksVisibles = adminLinks.filter((link) =>
     puedeAccederAdmin(link.href, roles),
   );
   const links =
     role === 'admin'
-      ? adminLinksVisibles
+      ? esSuperAdmin
+        ? [...adminLinksVisibles, ...adminClienteLinks]
+        : adminLinksVisibles
       : role === 'proveedor'
         ? providerLinks
         : clientLinks;
