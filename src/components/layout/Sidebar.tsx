@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
+import { useNotificationStore } from '@/store/notifications';
 import { useUiStore } from '@/store/ui';
 import {
   LayoutDashboard,
@@ -38,6 +39,7 @@ import {
   Mail,
   CalendarDays,
   Receipt,
+  ShoppingCart,
 } from 'lucide-react';
 import { LlaveIcon } from '@/components/ui/LlaveIcon';
 import { getRolesActivos, puedeAccederAdmin } from '@/lib/roles';
@@ -45,6 +47,7 @@ import { getRolesActivos, puedeAccederAdmin } from '@/lib/roles';
 const clientLinks = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/servicios', label: 'Buscar Servicios', icon: Search },
+  { href: '/mensajeria', label: 'Transacciones', icon: ShoppingCart },
   { href: '/dashboard/transacciones', label: 'Mis Transacciones', icon: CreditCard },
   { href: '/dashboard/contratos', label: 'Mis Contratos', icon: FileText },
   { href: '/dashboard/documentos', label: 'Documentos', icon: FileText },
@@ -61,6 +64,7 @@ const clientLinks = [
 const providerLinks = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/dashboard/mis-servicios', label: 'Mis Servicios', icon: Settings },
+  { href: '/mensajeria', label: 'Transacciones', icon: ShoppingCart },
   { href: '/dashboard/transacciones', label: 'Transacciones', icon: CreditCard },
   { href: '/dashboard/inicio-servicio', label: 'Anticipo 30%', icon: Handshake },
   { href: '/dashboard/contratos', label: 'Contratos', icon: FileText },
@@ -106,6 +110,7 @@ const adminLinks = [
 
 export default function Sidebar({ role = 'cliente' }: { role?: string }) {
   const pathname = usePathname();
+  const router = useRouter();
   const logout = useAuthStore((s) => s.logout);
   const user = useAuthStore((s) => s.user);
   const abierta = useUiStore((s) => s.sidebarAbierta);
@@ -191,7 +196,10 @@ className={cn(
           <button
             onClick={() => {
               logout();
+              useNotificationStore.getState().reset();
               cerrar();
+              router.push('/');
+              router.refresh();
             }}
             className="flex w-full items-center gap-3 rounded-full border border-transparent px-4 py-1.5 text-sm font-light text-quartz-lavender transition-colors hover:border-inkline-violet hover:bg-white/5 hover:text-white md:hidden"
           >

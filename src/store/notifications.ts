@@ -11,6 +11,7 @@ interface NotificationState {
   addNotificacion: (notificacion: Notificacion) => void;
   marcarLeida: (id: string) => Promise<void>;
   marcarTodasLeidas: () => Promise<void>;
+  reset: () => void;
 }
 
 export const useNotificationStore = create<NotificationState>((set) => ({
@@ -74,4 +75,6 @@ export const useNotificationStore = create<NotificationState>((set) => ({
       // silent
     }
   },
+
+  reset: () => set({ notificaciones: [], noLeidas: 0, isLoading: false }),
 }));

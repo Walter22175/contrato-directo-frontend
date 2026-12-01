@@ -6,8 +6,8 @@ import { Card } from '@/components/ui/Card';
 import api, { extractData } from '@/lib/api';
 import { reportarBusquedaFallida } from '@/lib/catalogo';
 import {
-  Search, Shield, Award, ChevronLeft, ChevronRight,
-  SlidersHorizontal, ArrowUpDown, Clock, TrendingUp, Users, MessageSquare
+  Search, Award, ChevronLeft, ChevronRight,
+  SlidersHorizontal, ArrowUpDown, Clock, TrendingUp, Users, MessageSquare, BadgeCheck
 } from 'lucide-react';
 import { LlaveIcon } from '@/components/ui/LlaveIcon';
 import { useAuthStore } from '@/store/auth';
@@ -663,16 +663,19 @@ export default function ProveedoresPage() {
                     </div>
 
                     {/* Badges */}
-                    <div className="flex items-center gap-2 mb-4">
+                    <div className="flex flex-wrap items-center gap-2 mb-4">
                       {prov.sello_verificado && (
-                        <span className="flex items-center gap-1 text-xs px-2 py-1 bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 rounded-lg">
-                          <Shield className="w-3 h-3" />
+                        <span
+                          data-testid="sello-verificado"
+                          className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-full bg-gradient-to-r from-green-400 via-green-500 to-emerald-600 text-slate-950 shadow-[0_0_14px_rgba(34,197,94,0.6)] ring-1 ring-white/30"
+                        >
+                          <BadgeCheck className="w-4 h-4" aria-hidden="true" />
                           Verificado
                         </span>
                       )}
                       {prov.proveedor_destacado && (
-                        <span className="flex items-center gap-1 text-xs px-2 py-1 bg-yellow-500/10 text-yellow-400 border border-yellow-500/20 rounded-lg">
-                          <Award className="w-3 h-3" />
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-300 to-yellow-500 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.5)] ring-1 ring-white/30">
+                          <Award className="w-4 h-4" aria-hidden="true" />
                           Destacado
                         </span>
                       )}

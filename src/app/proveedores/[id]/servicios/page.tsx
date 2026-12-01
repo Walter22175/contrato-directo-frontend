@@ -1,13 +1,16 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardTitle } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import api, { extractData } from '@/lib/api';
-import { ArrowLeft, Globe, DollarSign, ExternalLink, Share2 } from 'lucide-react';
+import {
+  ArrowLeft, Globe, DollarSign, Share2, MessageSquare, Send, Loader2, X, BadgeCheck,
+} from 'lucide-react';
 import { LlaveIcon } from '@/components/ui/LlaveIcon';
+import { useAuthStore } from '@/store/auth';
 
 interface ServicioPublicado {
   id_servicio_proveedor: number;
@@ -45,8 +48,15 @@ const redesSociales: { clave: string; etiqueta: string }[] = [
 
 export default function ServiciosDelProveedorPage() {
   const params = useParams();
+  const router = useRouter();
   const [proveedor, setProveedor] = useState<ProveedorServicios | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // Diálogo "Describí lo que necesitás presupuestar"
+  const [solicitud, setSolicitud] = useState<{ idServicio: number; nombre: string } | null>(null);
+  const [descripcion, setDescripcion] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [errorSolicitud, setErrorSolicitud] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
@@ -60,6 +70,44 @@ export default function ServiciosDelProveedorPage() {
   }, [params.id]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  const user = useAuthStore((s) => s.user);
+
+  const abrirSolicitud = (idServicio: number, nombre: string) => {
+    if (!user) {
+      router.push('/auth/login');
+      return;
+    }
+    setSolicitud({ idServicio, nombre });
+    setDescripcion('');
+    setErrorSolicitud(null);
+  };
+
+  const enviarSolicitud = async () => {
+    if (!solicitud || !proveedor) return;
+    if (descripcion.trim().length < 10) {
+      setErrorSolicitud('Describí lo que necesitás presupuestar (mínimo 10 caracteres)');
+      return;
+    }
+    setEnviando(true);
+    setErrorSolicitud(null);
+    try {
+      const res = await api.post('/mensajeria/canales/consulta', {
+        id_proveedor_destino: proveedor.id_usuario,
+        mensaje_inicial: descripcion.trim(),
+        id_servicio: solicitud.idServicio,
+      });
+      const canal = extractData<{ id_canal?: number } | null>(res);
+      const idCanal = canal?.id_canal;
+      router.push(idCanal ? `/mensajeria?canal=${idCanal}` : '/mensajeria');
+    } catch (e) {
+      const err = e as { response?: { data?: { message?: unknown } }; message?: string };
+      const msg = err?.response?.data?.message || err?.message || 'No se pudo abrir la conversación';
+      setErrorSolicitud(Array.isArray(msg) ? msg.join(', ') : String(msg ?? 'No se pudo abrir la conversación'));
+    } finally {
+      setEnviando(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -103,7 +151,15 @@ export default function ServiciosDelProveedorPage() {
             <span className="text-white text-2xl font-bold">{proveedor.nombre?.[0] || 'P'}</span>
           </div>
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold text-white truncate">{nombreCompleto}</h1>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-bold text-white truncate">{nombreCompleto}</h1>
+              {proveedor.sello_verificado && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-full bg-gradient-to-r from-green-400 via-green-500 to-emerald-600 text-slate-950 shadow-[0_0_14px_rgba(34,197,94,0.6)] ring-1 ring-white/30">
+                  <BadgeCheck className="w-4 h-4" aria-hidden="true" />
+                  Verificado
+                </span>
+              )}
+            </div>
             <p className="text-slate-400">{proveedor.rubro_principal || 'Proveedor profesional'}</p>
             <div className="flex items-center gap-2 mt-1 text-sm text-slate-500">
               <LlaveIcon className="w-4 h-4 text-yellow-400" aria-hidden="true" />
@@ -147,12 +203,14 @@ export default function ServiciosDelProveedorPage() {
                     )}
                     <p className="text-xs text-slate-500">{s.moneda || 'ARS'}</p>
                   </div>
-                  <Link href={`/servicios/${s.id_servicio}`}>
-                    <Button size="sm" disabled={!s.disponible}>
-                      <ExternalLink className="w-4 h-4 mr-2" />
-                      Contratar
-                    </Button>
-                  </Link>
+                  <Button
+                    size="sm"
+                    disabled={!s.disponible}
+                    onClick={() => abrirSolicitud(s.id_servicio, s.nombre)}
+                  >
+                    <MessageSquare className="w-4 h-4 mr-2" />
+                    Contactar
+                  </Button>
                 </div>
               </div>
             ))}
@@ -196,6 +254,95 @@ export default function ServiciosDelProveedorPage() {
           )}
         </div>
       </Card>
+
+      {/* Modal: describir lo que se quiere presupuestar */}
+      {solicitud && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <Card className="w-full max-w-lg">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-white">
+                Describí lo que necesitás presupuestar
+              </h2>
+              <button
+                onClick={() => setSolicitud(null)}
+                className="text-slate-400 hover:text-white"
+                aria-label="Cerrar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2.5">
+                <div className="w-9 h-9 bg-slate-700 rounded-full flex items-center justify-center flex-shrink-0">
+                  <span className="text-white font-semibold text-sm">{proveedor.nombre?.[0] || 'P'}</span>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-semibold text-white">{nombreCompleto}</span>
+                    {proveedor.sello_verificado && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-gradient-to-r from-green-400 via-green-500 to-emerald-600 text-slate-950">
+                        <BadgeCheck className="w-3 h-3" aria-hidden="true" />
+                        Verificado
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400 truncate">
+                    {proveedor.rubro_principal || 'Proveedor profesional'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-300">
+                Servicio: <span className="text-white font-medium">{solicitud.nombre}</span>
+              </div>
+
+              <div>
+                <label className="block text-sm text-slate-400 mb-1">
+                  ¿Qué necesitás que haga el proveedor?
+                </label>
+                <textarea
+                  value={descripcion}
+                  onChange={(e) => setDescripcion(e.target.value)}
+                  rows={5}
+                  maxLength={1000}
+                  placeholder="Ej: Necesito impermeabilizar el techo de un quincho de 40 m2. ¿Podés pasar a verlo esta semana?"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  {descripcion.trim().length}/1000 · mínimo 10 caracteres
+                </p>
+              </div>
+
+              <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-3 text-xs text-slate-400">
+                Se abre una conversación con {nombreCompleto || 'el proveedor'}. Él te envía el
+                presupuesto y lo pagás con custodia cuando estés de acuerdo.
+              </div>
+
+              {errorSolicitud && <p className="text-sm text-red-400">{errorSolicitud}</p>}
+
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => setSolicitud(null)}
+                  disabled={enviando}
+                >
+                  Cancelar
+                </Button>
+                <Button className="flex-1" onClick={enviarSolicitud} disabled={enviando}>
+                  {enviando ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4 mr-2" />
+                  )}
+                  Abrir conversación
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

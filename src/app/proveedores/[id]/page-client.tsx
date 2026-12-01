@@ -7,7 +7,7 @@ import { Card, CardTitle } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import api, { extractData } from '@/lib/api';
 import {
-  Shield, Award, Clock, ArrowLeft, Globe, MessageSquare,
+  BadgeCheck, Award, Clock, ArrowLeft, Globe, MessageSquare,
   DollarSign, Share2
 } from 'lucide-react';
 import { LlaveIcon } from '@/components/ui/LlaveIcon';
@@ -152,7 +152,13 @@ export default function ProveedorDetallePage() {
                 <div className="flex items-center gap-2">
                   <h1 className="text-2xl font-bold text-white">{nombreCompleto}</h1>
                   {proveedor.sello_verificado && (
-                    <Shield className="w-6 h-6 text-cyan-400" aria-label="Proveedor verificado" />
+                    <span
+                      data-testid="sello-verificado"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider px-3 py-1.5 rounded-full bg-gradient-to-r from-green-400 via-green-500 to-emerald-600 text-slate-950 shadow-[0_0_14px_rgba(34,197,94,0.6)] ring-1 ring-white/30"
+                    >
+                      <BadgeCheck className="w-4 h-4" aria-hidden="true" />
+                      Verificado
+                    </span>
                   )}
                   {proveedor.proveedor_destacado && (
                     <Award className="w-6 h-6 text-yellow-400" aria-label="Proveedor destacado" />

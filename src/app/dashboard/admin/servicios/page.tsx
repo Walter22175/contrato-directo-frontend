@@ -145,7 +145,7 @@ interface EdicionTrimestral {
   id_usuario?: string | null;
   periodo: string;
   accion: string;
-  detalle?: Record<string, any>;
+  detalle?: Record<string, unknown>;
   fecha_creacion: string;
 }
 

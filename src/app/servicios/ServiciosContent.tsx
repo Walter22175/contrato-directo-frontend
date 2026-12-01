@@ -9,7 +9,7 @@ import Select from '@/components/ui/Select';
 import api, { extractData } from '@/lib/api';
 import { reportarBusquedaFallida } from '@/lib/catalogo';
 import { iconoCategoria, iconoServicio } from '@/lib/iconos';
-import { Search, ChevronRight, Box, FilePlus } from 'lucide-react';
+import { Search, ChevronRight, Box, FilePlus, BadgeCheck } from 'lucide-react';
 import { LlaveIcon } from '@/components/ui/LlaveIcon';
 import type { Servicio, Categoria } from '@/types';
 
@@ -353,7 +353,7 @@ export default function ServiciosContent() {
                       )}
                       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                         {filtered.map((s) => {
-                          const servHref = '/servicios/' + s.id_servicio;
+                          const servHref = '/servicios/' + s.id_servicio + '?contactar=1';
                           const icono = iconoServicio(s.nombre, s.categoria?.nombre);
                           return (
                             <Link key={s.id_servicio} href={servHref} className="group">
@@ -371,6 +371,28 @@ export default function ServiciosContent() {
                                   </span>
                                 </div>
                                 <h3 className="mt-5 text-lg font-light text-pure-white transition-colors group-hover:text-cyan-200">{s.nombre}</h3>
+                                {(() => {
+                                  const sps = s.servicios_proveedor || [];
+                                  if (sps.length === 0) return null;
+                                  const primero = sps[0];
+                                  const provUsuario = primero.usuario ?? primero.proveedor;
+                                  const nombreProv = [provUsuario?.nombre, provUsuario?.apellido].filter(Boolean).join(' ');
+                                  const verificado = provUsuario?.perfil_proveedor?.sello_verificado;
+                                  return (
+                                    <div className="mt-2 flex items-center gap-1.5 text-xs text-mist-lilac">
+                                      <span className="truncate">
+                                        {nombreProv || 'Proveedor'}
+                                        {sps.length > 1 ? ` +${sps.length - 1}` : ''}
+                                      </span>
+                                      {verificado && (
+                                        <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-gradient-to-r from-green-400 via-green-500 to-emerald-600 text-slate-950 flex-shrink-0">
+                                          <BadgeCheck className="w-2.5 h-2.5" aria-hidden="true" />
+                                          Verificado
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
                                 <div className="mt-6 flex items-center justify-between border-t border-inkline-violet/40 pt-4 text-sm">
                                   <div className="flex items-center gap-1.5 text-quartz-lavender">
                                     <LlaveIcon className="h-4 w-4 text-yellow-400" />

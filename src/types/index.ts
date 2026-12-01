@@ -96,9 +96,11 @@ export interface ServicioProveedor {
   id_servicio: number;
   precio_estimado?: number;
   moneda: string;
+  unidad_medida?: 'hora' | 'm2' | 'm3' | 'boca' | 'sitio' | 'dia' | 'semana' | 'mes';
   descripcion_personalizada?: string;
   disponible: boolean;
   servicio?: Servicio;
+  usuario?: Partial<Usuario>;
   proveedor?: Partial<Usuario>;
 }
 
@@ -355,6 +357,7 @@ export interface Notificacion {
   id_notificacion: string;
   id_usuario: string;
   id_ticket?: string;
+  id_canal?: number;
   tipo: string;
   evento: string;
   titulo: string;
@@ -834,4 +837,52 @@ export interface MetricasMercadoPago {
     sin_refresh_token: AlertaCuentaMercadoPago[];
     habilitado_token_roto: AlertaCuentaMercadoPago[];
   };
+}
+
+export interface CanalComunicacion {
+  id_canal: number;
+  id_transaccion: string | null;
+  id_cliente: string;
+  id_proveedor: string;
+  tipo_canal: 'transaccion' | 'consulta';
+  estado: string;
+  fecha_creacion: string;
+  id_servicio?: number | null;
+  presupuesto_monto?: string | null;
+  presupuesto_moneda?: string | null;
+  presupuesto_unidad?: string | null;
+  presupuesto_descripcion?: string | null;
+  presupuesto_enviado_en?: string | null;
+  presupuesto_enviado_por?: string | null;
+  presupuesto_aceptado_en?: string | null;
+  presupuesto_ajuste?: boolean;
+  servicio?: { id_servicio: number; nombre?: string } | null;
+  ultimo_mensaje?: MensajePrivado | null;
+  mensajes_sin_leer?: number;
+  cliente?: Partial<Usuario>;
+  proveedor?: Partial<Usuario>;
+}
+
+export interface Presupuesto {
+  id_presupuesto: number;
+  id_canal: number;
+  monto: string;
+  moneda: string;
+  unidad?: string | null;
+  descripcion?: string | null;
+  enviado_en: string;
+  enviado_por: string;
+  aceptado_en?: string | null;
+  id_transaccion?: string | null;
+}
+
+export interface MensajePrivado {
+  id_mensaje: number;
+  id_canal: number;
+  id_emisor: string;
+  emisor?: { nombre?: string; apellido?: string };
+  contenido: string;
+  leido: boolean;
+  fecha_lectura: string | null;
+  fecha_envio: string;
 }

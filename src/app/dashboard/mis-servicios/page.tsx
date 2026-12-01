@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Settings, Edit3, Save, X, ToggleLeft, ToggleRight, DollarSign, Plus, Search, Loader2, Trash2 } from 'lucide-react';
 import type { Servicio, Categoria } from '@/types';
+import { useRouter } from 'next/navigation';
 
 interface MiServicio {
   id_servicio_proveedor: number;
@@ -17,10 +18,22 @@ interface MiServicio {
   id_categoria?: number;
   precio_estimado?: number;
   moneda: string;
+  unidad_medida?: 'hora' | 'm2' | 'm3' | 'boca' | 'sitio' | 'dia' | 'semana' | 'mes';
   descripcion_personalizada?: string;
   disponible: boolean;
   fecha_creacion: string;
 }
+
+const UNIDADES_MEDIDA: { valor: 'hora' | 'm2' | 'm3' | 'boca' | 'sitio' | 'dia' | 'semana' | 'mes'; etiqueta: string }[] = [
+  { valor: 'hora', etiqueta: 'Por Hora' },
+  { valor: 'm2', etiqueta: 'Por m2' },
+  { valor: 'm3', etiqueta: 'Por m3' },
+  { valor: 'boca', etiqueta: 'Por Boca' },
+  { valor: 'sitio', etiqueta: 'Acordado en Sitio' },
+  { valor: 'dia', etiqueta: 'Por Día' },
+  { valor: 'semana', etiqueta: 'Por Semana' },
+  { valor: 'mes', etiqueta: 'Por Mes' },
+];
 
 interface Msg {
   tipo: 'ok' | 'error';
@@ -29,11 +42,12 @@ interface Msg {
 
 export default function MisServiciosPage() {
   const { user, loadUser } = useAuthStore();
+  const router = useRouter();
   const [servicios, setServicios] = useState<MiServicio[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<number | null>(null);
-  const [editData, setEditData] = useState({ precio_estimado: '', descripcion_personalizada: '', moneda: 'ARS' });
+  const [editData, setEditData] = useState({ precio_estimado: '', descripcion_personalizada: '', moneda: 'ARS', unidad_medida: '' as string });
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<Msg | null>(null);
 
@@ -42,23 +56,42 @@ export default function MisServiciosPage() {
   const [cargandoCatalogo, setCargandoCatalogo] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [seleccion, setSeleccion] = useState<number | null>(null);
-  const [form, setForm] = useState({ precio_estimado: '', moneda: 'ARS', descripcion_personalizada: '' });
+  const [form, setForm] = useState({ precio_estimado: '', moneda: 'ARS', descripcion_personalizada: '', unidad_medida: '' as string });
   const [enviando, setEnviando] = useState(false);
   const [servicioAEliminar, setServicioAEliminar] = useState<MiServicio | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
   const fetchServicios = useCallback(async () => {
-    if (!user?.id_usuario) return;
+    const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
+    if (!user?.id_usuario || !token) {
+      setServicios([]);
+      setLoading(false);
+      setMsg({ tipo: 'error', texto: 'Iniciá sesión para ver tus servicios' });
+      return;
+    }
+    setLoading(true);
     try {
       const res = await api.get('/servicios/mis-servicios');
       const data = extractData<MiServicio[] | { data?: MiServicio[] } | null>(res);
       setServicios(Array.isArray(data) ? data : data?.data || []);
-    } catch {
+      setMsg(null);
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 403) {
+        router.push('/auth/login');
+        return;
+      }
       setServicios([]);
+      setMsg({
+        tipo: 'error',
+        texto: status === 500
+          ? 'Error del servidor al cargar servicios. Reinstalá el backend o contactá al administrador.'
+          : mensajeError(err, 'No se pudieron cargar los servicios'),
+      });
     } finally {
       setLoading(false);
     }
-  }, [user?.id_usuario]);
+  }, [user?.id_usuario, router]);
 
   useEffect(() => {
     fetchServicios();
@@ -110,7 +143,7 @@ export default function MisServiciosPage() {
     setMsg(null);
     setBusqueda('');
     setSeleccion(null);
-    setForm({ precio_estimado: '', moneda: 'ARS', descripcion_personalizada: '' });
+    setForm({ precio_estimado: '', moneda: 'ARS', descripcion_personalizada: '', unidad_medida: '' });
     setModalAbierto(true);
     setCargandoCatalogo(true);
     try {
@@ -145,12 +178,18 @@ export default function MisServiciosPage() {
 
   const handleAgregar = async () => {
     if (!seleccion) return;
+    const precioNum = parseFloat(form.precio_estimado);
+    if (!precioNum || precioNum <= 0) {
+      setMsg({ tipo: 'error', texto: 'El precio es obligatorio y debe ser mayor a 0' });
+      return;
+    }
     setEnviando(true);
     try {
       await api.post('/servicios/mis-servicios', {
         id_servicio: seleccion,
-        ...(form.precio_estimado ? { precio_estimado: parseFloat(form.precio_estimado) } : {}),
+        precio_estimado: precioNum,
         moneda: form.moneda,
+        ...(form.unidad_medida ? { unidad_medida: form.unidad_medida } : {}),
         ...(form.descripcion_personalizada
           ? { descripcion_personalizada: form.descripcion_personalizada }
           : {}),
@@ -158,8 +197,18 @@ export default function MisServiciosPage() {
       setModalAbierto(false);
       setMsg({ tipo: 'ok', texto: 'Servicio agregado a tu muro' });
       await fetchServicios();
-    } catch (err) {
-      setMsg({ tipo: 'error', texto: mensajeError(err, 'No se pudo agregar el servicio') });
+    } catch (err: unknown) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 401 || status === 403) {
+        router.push('/auth/login');
+        return;
+      }
+      setMsg({
+        tipo: 'error',
+        texto: status === 500
+          ? 'Error del servidor al agregar el servicio. Reinstalá el backend o contactá al administrador.'
+          : mensajeError(err, 'No se pudo agregar el servicio'),
+      });
     } finally {
       setEnviando(false);
     }
@@ -171,6 +220,7 @@ export default function MisServiciosPage() {
       precio_estimado: s.precio_estimado?.toString() || '',
       descripcion_personalizada: s.descripcion_personalizada || '',
       moneda: s.moneda || 'ARS',
+      unidad_medida: s.unidad_medida || '',
     });
   };
 
@@ -181,6 +231,7 @@ export default function MisServiciosPage() {
         precio_estimado: editData.precio_estimado ? parseFloat(editData.precio_estimado) : null,
         descripcion_personalizada: editData.descripcion_personalizada || null,
         moneda: editData.moneda,
+        ...(editData.unidad_medida ? { unidad_medida: editData.unidad_medida } : {}),
       });
       setEditing(null);
       await fetchServicios();
@@ -226,14 +277,19 @@ export default function MisServiciosPage() {
           <h1 className="text-2xl font-bold text-white">Mis Servicios</h1>
           <span className="text-sm text-slate-400">{servicios.length} servicios</span>
         </div>
-        <button
-          onClick={abrirModal}
-          data-testid="abrir-agregar-servicio"
-          className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-medium rounded-lg transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Agregar servicio
-        </button>
+        {(() => {
+          const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null;
+          return user?.id_usuario && token ? (
+            <button
+              onClick={abrirModal}
+              data-testid="abrir-agregar-servicio"
+              className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-medium rounded-lg transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              Agregar servicio
+            </button>
+          ) : null;
+        })()}
       </div>
 
       {msg && (
@@ -354,6 +410,21 @@ export default function MisServiciosPage() {
                           <option value="USD">USD</option>
                         </select>
                       </div>
+                      <div className="w-40">
+                        <label className="block text-xs text-slate-400 mb-1">Unidad</label>
+                        <select
+                          className={inputCls}
+                          value={editData.unidad_medida}
+                          onChange={(e) => setEditData({ ...editData, unidad_medida: e.target.value })}
+                        >
+                          <option value="">Sin unidad</option>
+                          {UNIDADES_MEDIDA.map((u) => (
+                            <option key={u.valor} value={u.valor}>
+                              {u.etiqueta}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                     <div className="md:col-span-2">
                       <label className="block text-xs text-slate-400 mb-1">Descripción personalizada</label>
@@ -383,6 +454,11 @@ export default function MisServiciosPage() {
                         <DollarSign className="w-4 h-4 text-green-400" />
                         <span>{s.precio_estimado.toLocaleString('es-AR')}</span>
                         <span className="text-slate-500">{s.moneda}</span>
+                        {s.unidad_medida && (
+                          <span className="text-xs bg-slate-700/50 text-slate-400 px-2 py-0.5 rounded ml-1">
+                            {UNIDADES_MEDIDA.find((u) => u.valor === s.unidad_medida)?.etiqueta || s.unidad_medida}
+                          </span>
+                        )}
                       </div>
                     ) : (
                       <span className="text-slate-500">Sin precio</span>
@@ -397,18 +473,17 @@ export default function MisServiciosPage() {
 
       {modalAbierto && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setModalAbierto(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Agregar servicio a mi muro"
             data-testid="modal-agregar-servicio"
-            className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col"
+            className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700 shrink-0">
               <div>
                 <h2 className="text-lg font-semibold text-white">Agregar servicio a mi muro</h2>
                 <p className="text-xs text-slate-400">Elegí un servicio existente en la plataforma</p>
@@ -429,7 +504,7 @@ export default function MisServiciosPage() {
               </button>
             </div>
 
-            <div className="px-6 py-4 border-b border-slate-700">
+            <div className="px-6 py-4 border-b border-slate-700 shrink-0">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -460,48 +535,54 @@ export default function MisServiciosPage() {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {serviciosDisponibles.map((s) => (
-                    <button
-                      key={s.id_servicio}
-                      onClick={() => setSeleccion(s.id_servicio)}
-                      className={`w-full text-left px-4 py-3 rounded-lg border transition-colors ${
-                        seleccion === s.id_servicio
-                          ? 'border-cyan-500 bg-cyan-500/10'
-                          : 'border-slate-700 bg-slate-800/50 hover:border-slate-600 hover:bg-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-white truncate">{s.nombre}</p>
-                          {s.descripcion && (
-                            <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">{s.descripcion}</p>
-                          )}
+                  {(seleccion ? serviciosDisponibles.filter((s) => s.id_servicio === seleccion) : serviciosDisponibles).map((s) => (
+                      <button
+                        key={s.id_servicio}
+                        type="button"
+                        onClick={() => {
+                          setSeleccion(s.id_servicio);
+                          setForm({ precio_estimado: '', moneda: 'ARS', descripcion_personalizada: '', unidad_medida: '' });
+                        }}
+                        className={`w-full text-left px-4 py-3 rounded-lg border transition-colors ${
+                          seleccion === s.id_servicio
+                            ? 'border-cyan-500 bg-cyan-500/10'
+                            : 'border-slate-700 bg-slate-800/50 hover:border-slate-600 hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-white truncate">{s.nombre}</p>
+                            {s.descripcion && (
+                              <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">{s.descripcion}</p>
+                            )}
+                          </div>
+                          <span className="text-xs text-slate-500 bg-slate-700/50 px-2 py-0.5 rounded shrink-0">
+                            {s.categoria?.nombre}
+                          </span>
                         </div>
-                        <span className="text-xs text-slate-500 bg-slate-700/50 px-2 py-0.5 rounded shrink-0">
-                          {s.categoria?.nombre}
-                        </span>
-                      </div>
-                    </button>
+                      </button>
                   ))}
                 </div>
               )}
             </div>
 
             {seleccion && (
-              <div className="px-6 py-4 border-t border-slate-700 grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div className="flex gap-2">
-                  <div className="flex-1">
-                    <label className="block text-xs text-slate-400 mb-1">Precio (opcional)</label>
+              <div className="px-6 py-4 border-t border-slate-700 shrink-0">
+                <div className="flex flex-col sm:flex-row gap-4">
+                  <div className="flex-1 min-w-0">
+                    <label className="block text-xs text-slate-400 mb-1">Precio (*)</label>
                     <input
                       className={inputCls}
                       type="number"
-                      min="0"
+                      min="0.01"
+                      step="0.01"
                       placeholder="0"
+                      required
                       value={form.precio_estimado}
                       onChange={(e) => setForm({ ...form, precio_estimado: e.target.value })}
                     />
                   </div>
-                  <div className="w-24">
+                  <div className="w-auto sm:w-24">
                     <label className="block text-xs text-slate-400 mb-1">Moneda</label>
                     <select
                       className={inputCls}
@@ -512,8 +593,23 @@ export default function MisServiciosPage() {
                       <option value="USD">USD</option>
                     </select>
                   </div>
+                  <div className="w-auto sm:w-40">
+                    <label className="block text-xs text-slate-400 mb-1">Unidad</label>
+                    <select
+                      className={inputCls}
+                      value={form.unidad_medida}
+                      onChange={(e) => setForm({ ...form, unidad_medida: e.target.value })}
+                    >
+                      <option value="">Sin unidad</option>
+                      {UNIDADES_MEDIDA.map((u) => (
+                        <option key={u.valor} value={u.valor}>
+                          {u.etiqueta}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div className="md:col-span-2">
+                <div className="mt-4">
                   <label className="block text-xs text-slate-400 mb-1">Descripción personalizada (opcional)</label>
                   <input
                     className={inputCls}
@@ -526,7 +622,7 @@ export default function MisServiciosPage() {
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-slate-700">
+            <div className="flex items-center justify-end gap-3 px-6 py-2 border-t border-slate-700 shrink-0">
               <button
                 onClick={() => setModalAbierto(false)}
                 disabled={enviando}
@@ -536,7 +632,7 @@ export default function MisServiciosPage() {
               </button>
               <button
                 onClick={handleAgregar}
-                disabled={!seleccion || enviando}
+                disabled={!seleccion || !form.precio_estimado || enviando}
                 className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
               >
                 {enviando && <Loader2 className="w-4 h-4 animate-spin" />}

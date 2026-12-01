@@ -8,12 +8,13 @@ import { useNotificationStore } from '@/store/notifications';
 import { useUiStore } from '@/store/ui';
 import { useNotificationsSocket } from '@/hooks/useNotificationsSocket';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Menu, Search, Bell, User, LogOut, ChevronDown, Check, X, Box, Lightbulb, Briefcase, Loader2 } from 'lucide-react';
+import { Menu, Search, Bell, User, LogOut, ChevronDown, Check, X, Box, Lightbulb, Briefcase, Loader2, ShoppingCart } from 'lucide-react';
 import Image from 'next/image';
 import Button from '@/components/ui/Button';
 import api, { extractData } from '@/lib/api';
 import { iconoCategoria } from '@/lib/iconos';
 import { cn } from '@/lib/utils';
+import type { CanalComunicacion } from '@/types';
 
 function formatRelativeTime(dateStr: string): string {
   const now = new Date();
@@ -57,11 +58,14 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
   const cambiarContexto = useAuthStore((s) => s.cambiarContexto);
   const loadUser = useAuthStore((s) => s.loadUser);
   const logout = useAuthStore((s) => s.logout);
-  const { noLeidas, notificaciones, fetchNoLeidas, fetchNotificaciones, marcarLeida, marcarTodasLeidas } = useNotificationStore();
+  const { noLeidas, notificaciones, fetchNoLeidas, fetchNotificaciones, marcarTodasLeidas } = useNotificationStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const sidebarAbierta = useUiStore((s) => s.sidebarAbierta);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [cartCanales, setCartCanales] = useState<CanalComunicacion[]>([]);
+  const cartRef = useRef<HTMLDivElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -94,6 +98,8 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
       id_usuario: event.id_usuario,
       id_ticket:
         event.id_ticket != null ? String(event.id_ticket) : undefined,
+      id_canal:
+        event.id_canal != null ? Number(event.id_canal) : undefined,
       tipo: event.tipo,
       evento: event.evento,
       titulo: event.titulo,
@@ -163,19 +169,19 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
   useEffect(() => {
     if (!isAuthenticated) return;
     const fetchData = async () => {
-      try {
-        const [catRes, servRes] = await Promise.all([
-          api.get<RespuestaLista<CategoriaApi>>('/catalogo/categorias', { params: { activa: true } }),
-          api.get<RespuestaLista<ServicioApi>>('/servicios', { params: { activo: true } }),
-        ]);
-        const catsRaw = extractData<RespuestaLista<CategoriaApi>>(catRes);
-        const servsRaw = extractData<RespuestaLista<ServicioApi>>(servRes);
+      const [catRes, servRes] = await Promise.allSettled([
+        api.get<RespuestaLista<CategoriaApi>>('/catalogo/categorias', { params: { activa: true } }),
+        api.get<RespuestaLista<ServicioApi>>('/servicios', { params: { activo: true } }),
+      ]);
+      if (catRes.status === 'fulfilled') {
+        const catsRaw = extractData<RespuestaLista<CategoriaApi>>(catRes.value);
         const cats = catsRaw?.data || catsRaw || [];
-        const servs = servsRaw?.data || servsRaw || [];
         setCategories(cats.map((c) => ({ id_categoria: c.id_categoria, nombre: c.nombre, slug: c.slug || c.nombre.toLowerCase().replace(/\s+/g, '-') })));
+      }
+      if (servRes.status === 'fulfilled') {
+        const servsRaw = extractData<RespuestaLista<ServicioApi>>(servRes.value);
+        const servs = servsRaw?.data || servsRaw || [];
         setServices(servs.map((s) => ({ id_servicio: s.id_servicio, nombre: s.nombre, id_categoria: s.id_categoria })));
-      } catch (e) {
-        console.error('Error fetching search data:', e);
       }
     };
     fetchData();
@@ -291,6 +297,9 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
         setNotifOpen(false);
       }
+      if (cartRef.current && !cartRef.current.contains(e.target as Node)) {
+        setCartOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -301,17 +310,74 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
       await fetchNotificaciones();
     }
     setNotifOpen(!notifOpen);
+    setCartOpen(false);
+  };
+
+  // Carrito: actividad de mensajería cliente<->proveedor con mensajes sin leer
+  const fetchCart = useCallback(async () => {
+    if (!isAuthenticated || !user?.id_usuario) {
+      setCartCanales([]);
+      return;
+    }
+    try {
+      const res = await api.get('/mensajeria/canales');
+      const data = extractData<{ data?: CanalComunicacion[] } | CanalComunicacion[] | null>(res);
+      const lista = Array.isArray(data) ? data : data?.data || [];
+      setCartCanales(lista);
+    } catch {
+      setCartCanales([]);
+    }
+  }, [isAuthenticated, user?.id_usuario]);
+
+  useEffect(() => {
+    void fetchCart();
+    const id = setInterval(() => void fetchCart(), 20000);
+    return () => clearInterval(id);
+  }, [fetchCart]);
+
+  const cartSinLeer = cartCanales.filter((c) => (c.mensajes_sin_leer ?? 0) > 0);
+  const cartContador = cartSinLeer.length;
+
+  const handleCartClick = async () => {
+    if (!cartOpen) {
+      await fetchCart();
+    }
+    setCartOpen(!cartOpen);
+    setNotifOpen(false);
+  };
+
+  const handleCartItemClick = (canal: CanalComunicacion) => {
+    setCartOpen(false);
+    setCartCanales((prev) =>
+      prev.map((c) => (c.id_canal === canal.id_canal ? { ...c, mensajes_sin_leer: 0 } : c)),
+    );
+    void api.post(`/mensajeria/canales/${canal.id_canal}/leer`).catch(() => {});
+    router.push(`/mensajeria?canal=${canal.id_canal}`);
+  };
+
+  const handleLogout = () => {
+    logout();
+    useNotificationStore.getState().reset();
+    setUserMenuOpen(false);
+    setMobileMenuOpen(false);
+    setNotifOpen(false);
+    setCartOpen(false);
+    setCartCanales([]);
+    router.push('/');
+    router.refresh();
   };
 
   const handleNotifItemClick = async (notif: typeof notificaciones[0]) => {
     if (!notif.leida) {
-      await marcarLeida(notif.id_notificacion);
+      await marcarTodasLeidas();
     }
     setNotifOpen(false);
     if (notif.id_ticket) {
       router.push(`/dashboard/tickets/${notif.id_ticket}`);
     } else if ((notif.evento || '').toLowerCase().includes('ticket')) {
       router.push('/dashboard/tickets');
+    } else {
+      router.push('/dashboard/notificaciones');
     }
   };
 
@@ -489,15 +555,16 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                   Dashboard
                 </Link>
 
-                {/* Notifications Bell */}
+                {/* Notifications Bell (plataforma) */}
                 <div className="relative" ref={notifRef}>
                   <button
                     onClick={handleNotifClick}
                     className="relative text-quartz-lavender transition-colors hover:text-white"
+                    aria-label="Notificaciones"
                   >
                     <Bell className="w-5 h-5" />
                     {noLeidas > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-pulse-cobalt text-[10px] text-white">
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-pulse-cobalt px-1 text-[10px] text-white">
                         {noLeidas > 99 ? '99+' : noLeidas}
                       </span>
                     )}
@@ -559,6 +626,75 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                   )}
                 </div>
 
+                {/* Carrito (actividad mensajería cliente<->proveedor) */}
+                <div className="relative" ref={cartRef}>
+                  <button
+                    onClick={handleCartClick}
+                    className="relative text-quartz-lavender transition-colors hover:text-white"
+                    aria-label="Carrito"
+                  >
+                    <ShoppingCart className="w-5 h-5" />
+                    {cartContador > 0 && (
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] text-white">
+                        {cartContador > 99 ? '99+' : cartContador}
+                      </span>
+                    )}
+                  </button>
+
+                  {cartOpen && (
+                    <div className="absolute right-0 mt-3 w-80 overflow-hidden rounded-[28px] border border-inkline-violet bg-deep-indigo shadow-2xl shadow-black/50">
+                      <div className="flex items-center justify-between border-b border-inkline-violet/60 px-4 py-3">
+                        <span className="text-sm font-normal text-pure-white">Mensajes</span>
+                        {cartContador > 0 && (
+                          <span className="text-xs text-emerald-400">{cartContador} sin leer</span>
+                        )}
+                      </div>
+                      <div className="max-h-80 overflow-y-auto">
+                        {cartSinLeer.length === 0 ? (
+                          <div className="px-4 py-8 text-center text-sm text-mist-lilac">
+                            No hay mensajes sin leer
+                          </div>
+                        ) : (
+                          cartSinLeer.slice(0, 10).map((canal) => {
+                            const otro = canal.id_cliente === user?.id_usuario ? canal.proveedor : canal.cliente;
+                            const nombre = [otro?.nombre, otro?.apellido].filter(Boolean).join(' ') || 'Conversación';
+                            return (
+                              <button
+                                key={canal.id_canal}
+                                onClick={() => handleCartItemClick(canal)}
+                                className="w-full border-b border-inkline-violet/40 px-4 py-3 text-left transition-colors hover:bg-white/5 bg-white/[0.03]"
+                              >
+                                <div className="flex items-start gap-3">
+                                  <div className="mt-2 h-2 w-2 flex-shrink-0 rounded-full bg-emerald-500" />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-normal text-pure-white">{nombre}</p>
+                                    <p className="truncate text-xs text-mist-lilac">
+                                      {canal.ultimo_mensaje?.contenido || 'Nuevo mensaje'}
+                                    </p>
+                                    {canal.ultimo_mensaje?.fecha_envio && (
+                                      <p className="mt-1 text-xs text-slate-600">{formatRelativeTime(canal.ultimo_mensaje.fecha_envio)}</p>
+                                    )}
+                                  </div>
+                                  <span className="ml-1 mt-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] text-white">
+                                    {canal.mensajes_sin_leer}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                      <Link
+                        href="/mensajeria"
+                        onClick={() => setCartOpen(false)}
+                        className="block border-t border-inkline-violet/60 px-4 py-3 text-center text-sm text-cyan-300 hover:bg-white/5"
+                      >
+                        Ir a mensajería
+                      </Link>
+                    </div>
+                  )}
+                </div>
+
                 {proveedorEstado === 'aprobado' && (
                   <button
                     onClick={handleCambiarContexto}
@@ -605,7 +741,7 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                       </Link>
                       <hr className="my-1 border-inkline-violet/60" />
                       <button
-                        onClick={() => { logout(); setUserMenuOpen(false); }}
+                        onClick={handleLogout}
                         className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm font-light text-red-400 hover:bg-white/5"
                       >
                         <LogOut className="w-4 h-4" />
@@ -704,7 +840,7 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                 )}
                 <hr className="border-inkline-violet/60" />
                 <button
-                  onClick={() => { logout(); setMobileMenuOpen(false); }}
+                  onClick={handleLogout}
                   className="block rounded-full px-4 py-2 text-red-400 hover:bg-white/5 hover:text-red-300"
                 >
                   Cerrar Sesión
