@@ -47,7 +47,7 @@ import { getRolesActivos, puedeAccederAdmin } from '@/lib/roles';
 const clientLinks = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/servicios', label: 'Buscar Servicios', icon: Search },
-  { href: '/mensajeria', label: 'Transacciones', icon: ShoppingCart },
+  { href: '/mensajeria', label: 'Consultas', icon: ShoppingCart },
   { href: '/dashboard/transacciones', label: 'Mis Transacciones', icon: CreditCard },
   { href: '/dashboard/contratos', label: 'Mis Contratos', icon: FileText },
   { href: '/dashboard/documentos', label: 'Documentos', icon: FileText },
@@ -64,7 +64,7 @@ const clientLinks = [
 const providerLinks = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/dashboard/mis-servicios', label: 'Mis Servicios', icon: Settings },
-  { href: '/mensajeria', label: 'Transacciones', icon: ShoppingCart },
+  { href: '/mensajeria', label: 'Consultas', icon: ShoppingCart },
   { href: '/dashboard/transacciones', label: 'Transacciones', icon: CreditCard },
   { href: '/dashboard/inicio-servicio', label: 'Anticipo 30%', icon: Handshake },
   { href: '/dashboard/contratos', label: 'Contratos', icon: FileText },
@@ -109,7 +109,7 @@ const adminLinks = [
 ];
 
 const adminClienteLinks = [
-  { href: '/mensajeria', label: 'Transacciones', icon: ShoppingCart },
+  { href: '/mensajeria', label: 'Consultas', icon: ShoppingCart },
   { href: '/dashboard/transacciones', label: 'Mis Transacciones', icon: CreditCard },
 ];
 
