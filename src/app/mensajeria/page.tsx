@@ -62,16 +62,18 @@ export default function MensajeriaPage() {
   const mensajesRef = useRef<MensajePrivado[]>([]);
   const selectedCanalRef = useRef<number | null>(null);
 
-  const fetchCanales = useCallback(async () => {
-    if (!user?.id_usuario) return;
+  const fetchCanales = useCallback(async (): Promise<CanalComunicacion[]> => {
+    if (!user?.id_usuario) return [];
     setCanalesLoading(true);
     try {
       const res = await api.get('/mensajeria/canales');
       const data = extractData<{ data?: CanalComunicacion[] } | CanalComunicacion[] | null>(res);
       const lista = Array.isArray(data) ? data : data?.data || [];
       setCanales(lista);
+      return lista;
     } catch {
       setCanales([]);
+      return [];
     } finally {
       setCanalesLoading(false);
     }
@@ -247,8 +249,10 @@ export default function MensajeriaPage() {
       setBusquedaProveedor('');
       setResultadosProveedor([]);
       setMensajeInicial('');
-      await fetchCanales();
-      abrirCanal(data);
+      const lista = await fetchCanales();
+      // Se abre el canal enriquecido (con servicio y valor publicado)
+      const enriquecido = lista.find((c) => c.id_canal === data?.id_canal);
+      abrirCanal(enriquecido ?? data);
     } catch (e: unknown) {
       setError(mensajeError(e, 'No se pudo crear el canal de consulta'));
     } finally {
@@ -370,6 +374,13 @@ export default function MensajeriaPage() {
     const monto = Number(p.monto ?? 0);
     const prefijo = p.moneda === 'USD' ? 'US$' : '$';
     return `${prefijo}${monto.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
+  };
+
+  const textoValorPublicado = (v: NonNullable<CanalComunicacion['valor_publicado']>) => {
+    const prefijo = v.moneda === 'USD' ? 'US$' : '$';
+    const monto = Number(v.monto ?? 0);
+    const unidad = etiquetaUnidad(v.unidad);
+    return `${prefijo}${monto.toLocaleString('es-AR', { maximumFractionDigits: 2 })}${unidad ? ` · ${unidad}` : ''}`;
   };
 
   if (canalesLoading) {
@@ -626,14 +637,30 @@ export default function MensajeriaPage() {
                     <div className="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center flex-shrink-0">
                       <User className="w-5 h-5 text-slate-300" />
                     </div>
-                    <div>
-                      <h3 className="text-sm font-semibold text-white">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-white truncate">
                         {otroParticipante(selectedCanal) ? [otroParticipante(selectedCanal)!.nombre, otroParticipante(selectedCanal)!.apellido].filter(Boolean).join(' ') : 'Usuario'}
                       </h3>
                       <p className="text-xs text-slate-500">
                         {selectedCanal.tipo_canal === 'consulta' ? 'Consulta de presupuesto' : 'Transacción'} ·
                         {selectedCanal.estado}
                       </p>
+                      {selectedCanal.servicio?.nombre && (
+                        <p className="text-[11px] text-slate-400 truncate">
+                          Servicio:{' '}
+                          <span className="text-cyan-300 font-semibold">
+                            {selectedCanal.servicio.nombre}
+                          </span>
+                          {selectedCanal.valor_publicado != null && (
+                            <>
+                              {' '}· Valor publicado:{' '}
+                              <span className="text-emerald-400 font-semibold">
+                                {textoValorPublicado(selectedCanal.valor_publicado)}
+                              </span>
+                            </>
+                          )}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="text-right">
@@ -798,7 +825,18 @@ export default function MensajeriaPage() {
                     ) : (
                       /* ---- Proveedor: cargar el valor ---- */
                       <div>
-                        <h3 className="text-sm font-semibold text-white mb-1">Presupuestar</h3>
+                        {selectedCanal.presupuesto_enviado_en && selectedCanal.presupuesto_ajuste && (
+                          <div className="mb-2 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+                            <p className="text-[11px] text-amber-400">
+                              El cliente pidió ajustar el presupuesto. Cargá el nuevo valor.
+                            </p>
+                          </div>
+                        )}
+                        <h3 className="text-sm font-semibold text-white mb-1">
+                          {selectedCanal.presupuesto_enviado_en && selectedCanal.presupuesto_ajuste
+                            ? 'Nuevo presupuesto'
+                            : 'Presupuestar'}
+                        </h3>
                         <p className="text-xs text-slate-400 mb-3">
                           Coordiná los detalles por chat y cargá el valor final. Una vez enviado no se
                           puede editar.
@@ -939,18 +977,14 @@ export default function MensajeriaPage() {
                         <p className="text-[11px] text-slate-500 mt-2 text-center">
                           El pago se retiene en custodia hasta que confirmes la conformidad.
                         </p>
-                        {!selectedCanal.presupuesto_ajuste ? (
+                        {!selectedCanal.id_transaccion && (
                           <button
                             onClick={() => { setAjusteAbierto(true); setError(null); setMotivoAjuste(''); }}
-                            className="mt-2 w-full inline-flex items-center justify-center gap-2 px-4 py-2 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/10 text-sm font-medium rounded-lg transition-colors"
+                            className="mt-2 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(245,158,11,0.35)] transition-all"
                           >
                             <DollarSign className="w-4 h-4" />
                             Ajustar Presupuesto
                           </button>
-                        ) : (
-                          <p className="mt-2 text-[11px] text-amber-400 text-center">
-                            Ajuste solicitado. Esperando el nuevo valor del proveedor.
-                          </p>
                         )}
                       </div>
                     )

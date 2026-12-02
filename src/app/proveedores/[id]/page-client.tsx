@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardTitle } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import api, { extractData } from '@/lib/api';
+import { useAuthStore } from '@/store/auth';
 import {
   BadgeCheck, Award, Clock, ArrowLeft, Globe, MessageSquare,
   DollarSign, Share2
@@ -67,8 +68,15 @@ const redesSociales: { clave: string; etiqueta: string }[] = [
 
 export default function ProveedorDetallePage() {
   const params = useParams();
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
   const [proveedor, setProveedor] = useState<ProveedorDetalle | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const esMismoProveedor = !!(
+    user?.id_usuario &&
+    (proveedor?.id_usuario === user.id_usuario || params.id === user.id_usuario)
+  );
 
   const fetchData = useCallback(async () => {
     try {
@@ -229,6 +237,16 @@ export default function ProveedorDetallePage() {
                         </p>
                       )}
                       <p className="text-xs text-slate-500">{s.moneda || 'ARS'}</p>
+                      {esMismoProveedor && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="mt-2"
+                          onClick={() => router.push('/dashboard/mis-servicios')}
+                        >
+                          Editar
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -318,14 +336,21 @@ export default function ProveedorDetallePage() {
         {/* Sidebar */}
         <div>
           <Card className="sticky top-24">
-            <CardTitle>Contactar</CardTitle>
+            <CardTitle>{esMismoProveedor ? 'Agregar Servicio' : 'Contactar'}</CardTitle>
             <div className="mt-4 space-y-4">
-              <Link href={`/proveedores/${proveedor.id_usuario}/servicios`} className="block">
-                <Button className="w-full" size="lg">
+              {esMismoProveedor ? (
+                <Button className="w-full" size="lg" onClick={() => router.push('/dashboard/mis-servicios?agregar=1')}>
                   <MessageSquare className="w-5 h-5 mr-2" />
-                  Solicitar Servicio
+                  Agregar Servicio
                 </Button>
-              </Link>
+              ) : (
+                <Link href={`/proveedores/${proveedor.id_usuario}/servicios`} className="block">
+                  <Button className="w-full" size="lg">
+                    <MessageSquare className="w-5 h-5 mr-2" />
+                    Solicitar Servicio
+                  </Button>
+                </Link>
+              )}
               <a href="#perfil">
                 <Button variant="outline" className="w-full">
                   <Globe className="w-5 h-5 mr-2" />

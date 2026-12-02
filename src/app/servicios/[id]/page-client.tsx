@@ -53,9 +53,14 @@ export default function ServicioDetallePage() {
       router.push('/auth/login');
       return;
     }
+    const disponibles = proveedores.filter((sp) => sp.id_usuario !== user.id_usuario);
+    if (disponibles.length === 0) {
+      router.push('/dashboard/mis-servicios');
+      return;
+    }
     const prov = idProveedor
-      ? proveedores.find((p) => p.id_usuario === idProveedor)
-      : proveedores[0];
+      ? disponibles.find((p) => p.id_usuario === idProveedor)
+      : disponibles[0];
     setProveedorSel(prov?.id_usuario || '');
     setDescripcion('');
     setErrorOferta(null);
@@ -225,9 +230,15 @@ export default function ServicioDetallePage() {
                         </div>
                       </div>
                     </Link>
-                    <Button size="sm" onClick={() => abrirOferta(sp.id_usuario)}>
-                      Contactar
-                    </Button>
+                    {sp.id_usuario === user?.id_usuario ? (
+                      <Button size="sm" variant="secondary" onClick={() => router.push('/dashboard/mis-servicios')}>
+                        Editar
+                      </Button>
+                    ) : (
+                      <Button size="sm" onClick={() => abrirOferta(sp.id_usuario)}>
+                        Contactar
+                      </Button>
+                    )}
                   </Card>
                 ))}
               </div>
@@ -253,10 +264,17 @@ export default function ServicioDetallePage() {
                 <ComisionPorcentaje className="text-white font-medium" />
               </div>
               <hr className="border-slate-700" />
-              <Button className="w-full" size="lg" onClick={() => abrirOferta()}>
-                <MessageSquare className="w-5 h-5 mr-2" />
-                Pedir presupuesto
-              </Button>
+              {proveedores.some((sp) => sp.id_usuario !== user?.id_usuario) && (
+                <Button className="w-full" size="lg" onClick={() => abrirOferta()}>
+                  <MessageSquare className="w-5 h-5 mr-2" />
+                  Pedir presupuesto
+                </Button>
+              )}
+              {proveedores.length > 0 && proveedores.every((sp) => sp.id_usuario === user?.id_usuario) && (
+                <Button className="w-full" size="lg" variant="secondary" onClick={() => router.push('/dashboard/mis-servicios')}>
+                  Editar mis servicios
+                </Button>
+              )}
               <p className="text-xs text-slate-500 text-center">
                 Contale al proveedor qué necesitás. Él te envía el presupuesto desde la conversación y lo pagás con custodia cuando estés de acuerdo.
               </p>
@@ -283,7 +301,7 @@ export default function ServicioDetallePage() {
             <div className="space-y-4">
               {(() => {
                 const provSel = proveedores.find((p) => p.id_usuario === proveedorSel);
-                if (!provSel) return null;
+                if (!provSel || provSel.id_usuario === user?.id_usuario) return null;
                 const provUsuario = provSel.usuario ?? provSel.proveedor;
                 return (
                   <div className="flex items-center gap-3 bg-slate-800/60 border border-slate-700 rounded-lg px-3 py-2.5">

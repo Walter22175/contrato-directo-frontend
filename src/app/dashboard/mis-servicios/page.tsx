@@ -1,13 +1,13 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useAuthStore } from '@/store/auth';
 import api, { extractData, mensajeError } from '@/lib/api';
 import { Card } from '@/components/ui/Card';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Settings, Edit3, Save, X, ToggleLeft, ToggleRight, DollarSign, Plus, Search, Loader2, Trash2 } from 'lucide-react';
 import type { Servicio, Categoria } from '@/types';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 interface MiServicio {
   id_servicio_proveedor: number;
@@ -43,6 +43,7 @@ interface Msg {
 export default function MisServiciosPage() {
   const { user, loadUser } = useAuthStore();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [servicios, setServicios] = useState<MiServicio[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [loading, setLoading] = useState(true);
@@ -164,6 +165,17 @@ export default function MisServiciosPage() {
       setCargandoCatalogo(false);
     }
   };
+
+  // Abrir el editor de "Agregar servicio" al llegar con ?agregar=1
+  const autoAbrirRef = useRef(false);
+  useEffect(() => {
+    if (autoAbrirRef.current) return;
+    if (loading) return;
+    if (searchParams.get('agregar') !== '1') return;
+    autoAbrirRef.current = true;
+    void abrirModal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, searchParams]);
 
   const serviciosDisponibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();

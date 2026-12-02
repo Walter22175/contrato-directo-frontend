@@ -857,6 +857,11 @@ export interface CanalComunicacion {
   presupuesto_aceptado_en?: string | null;
   presupuesto_ajuste?: boolean;
   servicio?: { id_servicio: number; nombre?: string } | null;
+  valor_publicado?: {
+    monto: number;
+    moneda: string;
+    unidad?: string | null;
+  } | null;
   ultimo_mensaje?: MensajePrivado | null;
   mensajes_sin_leer?: number;
   cliente?: Partial<Usuario>;

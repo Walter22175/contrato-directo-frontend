@@ -49,8 +49,14 @@ const redesSociales: { clave: string; etiqueta: string }[] = [
 export default function ServiciosDelProveedorPage() {
   const params = useParams();
   const router = useRouter();
+  const user = useAuthStore((s) => s.user);
   const [proveedor, setProveedor] = useState<ProveedorServicios | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const esMismoProveedor = !!(
+    user?.id_usuario &&
+    (proveedor?.id_usuario === user.id_usuario || params.id === user.id_usuario)
+  );
 
   // Diálogo "Describí lo que necesitás presupuestar"
   const [solicitud, setSolicitud] = useState<{ idServicio: number; nombre: string } | null>(null);
@@ -70,8 +76,6 @@ export default function ServiciosDelProveedorPage() {
   }, [params.id]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-
-  const user = useAuthStore((s) => s.user);
 
   const abrirSolicitud = (idServicio: number, nombre: string) => {
     if (!user) {
@@ -203,14 +207,25 @@ export default function ServiciosDelProveedorPage() {
                     )}
                     <p className="text-xs text-slate-500">{s.moneda || 'ARS'}</p>
                   </div>
-                  <Button
-                    size="sm"
-                    disabled={!s.disponible}
-                    onClick={() => abrirSolicitud(s.id_servicio, s.nombre)}
-                  >
-                    <MessageSquare className="w-4 h-4 mr-2" />
-                    Contactar
-                  </Button>
+                  {esMismoProveedor ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => router.push('/dashboard/mis-servicios')}
+                    >
+                      <MessageSquare className="w-4 h-4 mr-2" />
+                      Editar
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={!s.disponible}
+                      onClick={() => abrirSolicitud(s.id_servicio, s.nombre)}
+                    >
+                      <MessageSquare className="w-4 h-4 mr-2" />
+                      Contactar
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
