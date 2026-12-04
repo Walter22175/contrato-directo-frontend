@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import api, { extractData } from '@/lib/api';
+import api, { extractData, mensajeError } from '@/lib/api';
 import { Card } from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
 import Image from 'next/image';
-import { Plus, Edit, Trash2, Save, X, Image as ImageIcon, Loader2, Search, Tag, CalendarClock, CheckCircle2, TrendingUp } from 'lucide-react';
+import { Plus, Edit, Trash2, Save, X, Image as ImageIcon, Loader2, Search, Tag, CalendarClock, CheckCircle2, TrendingUp, Megaphone, Sparkles } from 'lucide-react';
 import { Promocion, CreatePromocionDto } from '@/types';
 
 interface MetricasPromociones {
@@ -31,6 +31,7 @@ export default function AdminPromocionesPage() {
   const [editando, setEditando] = useState<Promocion | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [errorForm, setErrorForm] = useState<string | null>(null);
 
   const [formData, setFormData] = useState<CreatePromocionDto>({
     titulo: '',
@@ -74,6 +75,18 @@ export default function AdminPromocionesPage() {
     p.descripcion.toLowerCase().includes(busqueda.toLowerCase())
   );
 
+  const hoy = new Date().toISOString().split('T')[0];
+  const esVigente = (p: Promocion) =>
+    p.activa && p.fecha_inicio.split('T')[0] <= hoy && (!p.fecha_fin || p.fecha_fin.split('T')[0] >= hoy);
+
+  // Misma regla que usa el header: primera vigente por orden ASC, luego más reciente.
+  // La siguiente (si existe) es la que reemplaza a la galería en el body del home.
+  const vigentesOrdenadas = [...promociones]
+    .filter(esVigente)
+    .sort((a, b) => a.orden - b.orden || b.fecha_creacion.localeCompare(a.fecha_creacion));
+  const promoHeader = vigentesOrdenadas[0];
+  const promoBody = vigentesOrdenadas[1];
+
   const resetForm = () => {
     setFormData({
       titulo: '',
@@ -89,6 +102,7 @@ export default function AdminPromocionesPage() {
     });
     setEditando(null);
     setPreviewUrl(null);
+    setErrorForm(null);
   };
 
   const abrirModalCrear = () => {
@@ -110,26 +124,56 @@ export default function AdminPromocionesPage() {
       fecha_fin: promocion.fecha_fin?.split('T')[0] || '',
     });
     setEditando(promocion);
-    setPreviewUrl(promocion.imagen_url);
+    setPreviewUrl(promocion.imagen_url || null);
+    setErrorForm(null);
     setModalAbierto(true);
   };
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
+  /** Comprime y convierte a data URL para que la imagen entre en la promo (la guarda el backend). */
+  const comprimirImagen = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onloadend = () => {
-        const base64 = reader.result as string;
-        setFormData(prev => ({ ...prev, imagen_url: base64 }));
-        setPreviewUrl(base64);
+      reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+      reader.onload = () => {
+        const dataUrl = reader.result as string;
+        const img = new window.Image();
+        img.onerror = () => reject(new Error('El archivo seleccionado no es una imagen válida'));
+        img.onload = () => {
+          const maxAncho = 760;
+          const escala = Math.min(1, maxAncho / (img.width || maxAncho));
+          const lienzo = document.createElement('canvas');
+          lienzo.width = Math.round(img.width * escala);
+          lienzo.height = Math.round(img.height * escala);
+          const ctx = lienzo.getContext('2d');
+          if (!ctx) {
+            resolve(dataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+          resolve(lienzo.toDataURL('image/jpeg', 0.82));
+        };
+        img.src = dataUrl;
       };
       reader.readAsDataURL(file);
+    });
+
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorForm(null);
+    try {
+      const comprimida = await comprimirImagen(file);
+      setFormData(prev => ({ ...prev, imagen_url: comprimida }));
+      setPreviewUrl(comprimida);
+    } catch (error) {
+      setErrorForm(mensajeError(error, 'No se pudo procesar la imagen'));
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    setErrorForm(null);
 
     try {
       const payload = { ...formData };
@@ -146,7 +190,7 @@ export default function AdminPromocionesPage() {
       setModalAbierto(false);
       resetForm();
     } catch (error) {
-      console.error('Error guardando promoción:', error);
+      setErrorForm(mensajeError(error, 'No se pudo guardar la promoción'));
     } finally {
       setSubmitting(false);
     }
@@ -159,7 +203,7 @@ export default function AdminPromocionesPage() {
       fetchPromociones();
       fetchMetricas();
     } catch (error) {
-      console.error('Error eliminando promoción:', error);
+      setErrorForm(mensajeError(error, 'No se pudo eliminar la promoción'));
     }
   };
 
@@ -175,6 +219,22 @@ export default function AdminPromocionesPage() {
           <Plus className="w-4 h-4 mr-2" />
           Nueva Promoción
         </Button>
+      </div>
+
+      <div className="flex items-start gap-3 rounded-xl border border-pulse-cobalt/30 bg-pulse-cobalt/5 p-4 text-sm text-slate-300">
+        <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
+        <p>
+          La primera promoción <strong className="text-white">vigente</strong> (menor orden) es la que se
+          muestra en el <span className="text-cyan-400">flex promocional del header</span>, arriba a la
+          derecha. La siguiente se muestra en el <span className="text-cyan-400">body del home</span>,
+          reemplazando a la galería de clientes. Editalas, pausalas o reemplazalas desde acá y el sitio
+          cambia en el próximo refresco.
+          {promoHeader && (
+            <>
+              {' '}Actual en header: <span className="text-white">«{promoHeader.titulo}»</span>
+            </>
+          )}
+        </p>
       </div>
 
       {metricas && (
@@ -263,15 +323,34 @@ export default function AdminPromocionesPage() {
           {promocionesFiltradas.map((p) => (
             <Card key={p.id_promocion} className="relative overflow-hidden">
               <div className="relative aspect-video overflow-hidden">
-                <Image
-                  fill
-                  unoptimized
-                  src={p.imagen_url}
-                  alt={p.titulo}
-                  className="object-cover"
-                  sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                  onError={handleImageError}
-                />
+                {p.imagen_url ? (
+                  <Image
+                    fill
+                    unoptimized
+                    src={p.imagen_url}
+                    alt={p.titulo}
+                    className="object-cover"
+                    sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                    onError={handleImageError}
+                  />
+                ) : (
+                  <div className="galileo-gradient flex h-full w-full flex-col justify-between p-4">
+                    <Sparkles className="h-6 w-6 text-white/80" />
+                    <p className="line-clamp-3 text-sm font-medium text-white">{p.titulo}</p>
+                  </div>
+                )}
+                {promoHeader?.id_promocion === p.id_promocion && (
+                  <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-cyan-500 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-white shadow">
+                    <Sparkles className="h-3 w-3" />
+                    En header
+                  </span>
+                )}
+                {promoBody?.id_promocion === p.id_promocion && (
+                  <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-violet-500 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-white shadow">
+                    <Sparkles className="h-3 w-3" />
+                    En body
+                  </span>
+                )}
                 <div className="absolute top-2 right-2 flex gap-1">
                   <Button
                     variant="ghost"
@@ -306,7 +385,9 @@ export default function AdminPromocionesPage() {
                 <p className="text-sm text-slate-400 line-clamp-2 mb-3">{p.descripcion}</p>
                 <div className="flex items-center justify-between">
                   <span className="text-lg font-bold text-cyan-400">
-                    {p.precio.toLocaleString('es-AR', { style: 'currency', currency: p.moneda, minimumFractionDigits: 0 })}
+                    {Number(p.precio) > 0
+                      ? p.precio.toLocaleString('es-AR', { style: 'currency', currency: p.moneda, minimumFractionDigits: 0 })
+                      : 'Sin precio'}
                   </span>
                   <span className="text-xs text-slate-500">
                     {new Date(p.fecha_inicio).toLocaleDateString('es-AR')}
@@ -355,7 +436,7 @@ export default function AdminPromocionesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Precio *</label>
+                  <label className="block text-sm font-medium text-slate-300 mb-1">Precio * (0 = sin precio)</label>
                   <Input
                     type="number"
                     step="0.01"
@@ -380,7 +461,7 @@ export default function AdminPromocionesPage() {
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Imagen *</label>
+                  <label className="block text-sm font-medium text-slate-300 mb-1">Imagen (opcional)</label>
                   <div className="relative">
                     <Input
                       type="file"
@@ -394,7 +475,9 @@ export default function AdminPromocionesPage() {
                       </div>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">Formatos: JPG, PNG, WebP. Recomendado 1920x1080px</p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    JPG, PNG o WebP (se comprime a 760px). Sin imagen, la promo se muestra como tarjeta de texto en el header.
+                  </p>
                 </div>
 
                 <div>
@@ -447,6 +530,12 @@ export default function AdminPromocionesPage() {
                   <label htmlFor="activa" className="text-sm text-slate-300">Promoción activa</label>
                 </div>
               </div>
+
+              {errorForm && (
+                <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+                  {errorForm}
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-700">
                 <Button type="button" variant="outline" onClick={() => { setModalAbierto(false); resetForm(); }}>

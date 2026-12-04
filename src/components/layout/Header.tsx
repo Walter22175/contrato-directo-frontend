@@ -8,13 +8,13 @@ import { useNotificationStore } from '@/store/notifications';
 import { useUiStore } from '@/store/ui';
 import { useNotificationsSocket } from '@/hooks/useNotificationsSocket';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Menu, Search, Bell, User, LogOut, ChevronDown, Check, X, Box, Lightbulb, Briefcase, Loader2, ShoppingCart } from 'lucide-react';
+import { Menu, Search, Bell, User, LogOut, ChevronDown, Check, X, Box, Lightbulb, Briefcase, Loader2, ShoppingCart, ShieldCheck } from 'lucide-react';
 import Image from 'next/image';
 import Button from '@/components/ui/Button';
 import api, { extractData } from '@/lib/api';
 import { iconoCategoria } from '@/lib/iconos';
 import { cn } from '@/lib/utils';
-import type { CanalComunicacion } from '@/types';
+import type { CanalComunicacion, Promocion } from '@/types';
 
 function formatRelativeTime(dateStr: string): string {
   const now = new Date();
@@ -65,6 +65,7 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
   const [notifOpen, setNotifOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [cartCanales, setCartCanales] = useState<CanalComunicacion[]>([]);
+  const [promocionTop, setPromocionTop] = useState<Promocion | null>(null);
   const cartRef = useRef<HTMLDivElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
@@ -186,6 +187,25 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
     };
     fetchData();
   }, [isAuthenticated]);
+
+  // Flex promocional (arriba a la derecha): primera promoción vigente del admin
+  useEffect(() => {
+    let cancelado = false;
+    const cargarPromocion = async () => {
+      try {
+        const res = await api.get('/promociones/vigentes');
+        const raw = extractData<Promocion[] | { data?: Promocion[] }>(res);
+        const lista = (Array.isArray(raw) ? raw : raw?.data || []).filter((p) => p && p.activa);
+        if (!cancelado) setPromocionTop(lista[0] ?? null);
+      } catch {
+        if (!cancelado) setPromocionTop(null);
+      }
+    };
+    void cargarPromocion();
+    return () => {
+      cancelado = true;
+    };
+  }, []);
 
   const saveRecentSearch = (query: string) => {
     if (!query.trim()) return;
@@ -423,33 +443,92 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
     }
   };
 
+  const textoPrecioPromo = (p: Promocion) =>
+    Number(p.precio).toLocaleString('es-AR', {
+      style: 'currency',
+      currency: p.moneda || 'ARS',
+      minimumFractionDigits: 0,
+    });
+
+  /** Flex promocional arriba a la derecha (patrón Mercado Libre). */
+  const renderPromo = () => {
+    if (promocionTop) {
+      const contenido = promocionTop.imagen_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={promocionTop.imagen_url}
+          alt={promocionTop.titulo}
+          className="block h-11 w-full max-w-[340px] rounded-lg border border-inkline-violet/70 object-cover"
+        />
+      ) : (
+        <div className="promo-card galileo-gradient flex h-11 w-full max-w-[340px] items-center gap-3 overflow-hidden rounded-lg border border-inkline-violet/70 px-3 text-white">
+          <div className="relative min-w-0 flex-1 overflow-hidden">
+            <div className="promo-marquee flex w-max items-center text-sm font-medium">
+              <span className="whitespace-nowrap pr-6">{promocionTop.titulo}</span>
+              <span className="whitespace-nowrap pr-6" aria-hidden="true">{promocionTop.titulo}</span>
+            </div>
+          </div>
+          {Number(promocionTop.precio) > 0 ? (
+            <span className="shrink-0 font-semibold text-[13px] text-cyan-100">{textoPrecioPromo(promocionTop)}</span>
+          ) : (
+            <span className="shrink-0 rounded-full border border-white/60 px-2 py-0.5 text-[11px] uppercase tracking-wider">
+              Ver
+            </span>
+          )}
+        </div>
+      );
+      return promocionTop.enlace ? (
+        <Link
+          href={promocionTop.enlace}
+          className="block w-full max-w-[340px] transition-transform duration-200 hover:scale-[1.02]"
+        >
+          {contenido}
+        </Link>
+      ) : (
+        contenido
+      );
+    }
+    // Sin promoción vigente no se muestra nada: el mensaje del anticipo
+    // solo puede aparecer en la ventana de lanzamiento (banner inferior).
+    return null;
+  };
+
   return (
-    <header ref={headerRef} className="sticky top-0 z-50 border-b border-inkline-violet/60 bg-void-navy/85 backdrop-blur-xl">
+    <header ref={headerRef} className="header-glow sticky top-0 z-50 border-b border-inkline-violet/60 bg-void-navy/85 backdrop-blur-xl">
+      {/* Barra aurora animada: toque diferencial de color del header */}
+      <div className="header-aurora absolute inset-x-0 top-0 h-[2px]" aria-hidden="true" />
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
-        <div className="relative flex h-28 items-center justify-between">
+        <div className="relative flex flex-col gap-2.5 py-3 md:gap-3 md:py-2.5">
           {/* Línea de señal de marca */}
-          <div className="galileo-gradient absolute bottom-0 left-0 right-0 h-px opacity-70" />
-          
-            <Link href="/" className="flex items-center gap-2 rounded-full bg-white px-3 py-2 transition-transform active:scale-95">
+          <div className="header-aurora absolute bottom-0 left-0 right-0 h-px opacity-80 shadow-[0_0_14px_rgba(5,161,201,0.55)]" />
+
+          {/* Fila 1: logo · buscador · flex promocional */}
+          <div className="flex items-center gap-4 md:gap-6">
+            <Link href="/" className="flex shrink-0 items-center gap-2 rounded-full bg-white px-3 py-2 transition-transform active:scale-95">
               <Image src="/logo-institucional.png" alt="Contrato Directo" width={500} height={221} className="h-9 w-auto sm:h-11 transition-transform duration-200" />
             </Link>
 
-          {isAuthenticated && (
-            <div className="hidden md:flex flex-1 max-w-md mx-8">
-              <div className="relative w-full" ref={searchRef}>
-                <Search className="absolute left-4 top-1/2 z-10 w-4 h-4 -translate-y-1/2 text-mist-lilac transition-colors group-hover:text-pulse-cobalt" />
-                <form onSubmit={handleSearchSubmit} className="group relative">
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    placeholder="Buscar servicios, proveedores..."
-                    value={searchQuery}
-                    onChange={handleSearchChange}
-                    onKeyDown={handleKeyDown}
-                    onFocus={() => searchQuery && setShowSearchResults(true)}
-                    className="w-full rounded-full border border-inkline-violet bg-deep-indigo/80 py-2.5 pl-11 pr-4 text-sm font-light text-pure-white placeholder:text-mist-lilac transition-colors duration-200 focus:border-pulse-cobalt focus:outline-none focus:ring-2 focus:ring-pulse-cobalt/40 group-hover:border-dusk-iris"
-                  />
-                </form>
+            <div className="relative hidden min-w-0 flex-1 md:block" ref={searchRef}>
+              <form onSubmit={handleSearchSubmit} className="group relative mx-auto w-full max-w-[588px]">
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder="Buscar servicios, proveedores..."
+                  value={searchQuery}
+                  onChange={handleSearchChange}
+                  onKeyDown={handleKeyDown}
+                  onFocus={() => searchQuery && setShowSearchResults(true)}
+                  aria-label="Buscar servicios"
+                  className="w-full rounded-lg border border-inkline-violet bg-deep-indigo/80 py-2.5 pl-4 pr-14 text-sm font-light text-pure-white placeholder:text-mist-lilac transition-colors duration-200 focus:border-pulse-cobalt focus:outline-none focus:ring-2 focus:ring-pulse-cobalt/40 group-hover:border-dusk-iris"
+                />
+                <button
+                  type="submit"
+                  aria-label="Buscar"
+                  className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg border-l border-white/10 text-mist-lilac transition-colors hover:text-pulse-cobalt focus:outline-none"
+                >
+                  <Search className="h-4 w-4" />
+                </button>
+              </form>
                 {showSearchResults && (recentSearches.length > 0 || searchQuery || suggestions.length > 0) && (
                   <div className="absolute left-0 right-0 top-full z-50 mt-2 max-h-96 overflow-y-auto rounded-[28px] border border-inkline-violet bg-deep-indigo shadow-2xl shadow-black/50">
                     {recentSearches.length > 0 && (
@@ -517,44 +596,94 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                     )}
                   </div>
                 )}
-              </div>
             </div>
-          )}
 
-<nav className="hidden md:flex items-center gap-6">
+            {/* Flex promocional: arriba a la derecha (visible también en móvil) */}
+            <div className="flex min-w-0 flex-1 items-center justify-end md:w-[260px] md:flex-none md:shrink-0 lg:w-[320px] xl:w-[340px]">
+              {renderPromo()}
+            </div>
+
+            {/* Acciones (solo móvil) */}
+            <div className="ml-auto flex items-center gap-2 md:hidden">
+              <button
+                onClick={alternarBlacklight}
+                onMouseEnter={() => setGestoLampara(false)}
+                className={cn(
+                  'p-2 rounded-full transition-colors',
+                  blacklight
+                    ? 'text-amber-400 hover:text-amber-300 bg-amber-400/10'
+                    : 'text-quartz-lavender hover:text-white hover:bg-white/5',
+                )}
+                aria-label={blacklight ? 'Desactivar modo blacklight' : 'Activar modo blacklight'}
+                aria-pressed={blacklight}
+                title="Modo blacklight"
+              >
+                <Lightbulb
+                  className={cn(
+                    'w-5 h-5 transition-all duration-300',
+                    gestoLampara && 'animate-lamp-gesture',
+                    blacklight && 'drop-shadow-[0_0_8px_rgba(250,204,21,0.9)]',
+                  )}
+                />
+              </button>
+              <button
+                onClick={alternarMenuMovil}
+                className="text-quartz-lavender hover:text-white"
+                aria-label={menuAbierto ? 'Cerrar menú' : 'Abrir menú'}
+                aria-expanded={menuAbierto}
+              >
+                {menuAbierto ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Fila 2: contexto · navegación · acciones de cuenta */}
+          <div className="hidden items-center justify-between gap-5 md:flex">
+            <p className="hidden shrink-0 items-center gap-1.5 text-[10px] font-normal uppercase tracking-[0.2em] text-mist-lilac lg:flex">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+              Pago en custodia
+            </p>
+
             {isAuthenticated ? (
               <>
-                <Link
-                  href="/servicios"
-                  className={`rounded-full border px-4 py-2 text-sm font-light transition-colors ${
-                    pathname === '/servicios'
-                      ? 'border-white/80 text-white'
-                      : 'border-transparent text-quartz-lavender hover:border-inkline-violet hover:text-white'
-                  }`}
-                >
-                  Servicios
-                </Link>
-                <Link
-                  href="/proveedores"
-                  className={`rounded-full border px-4 py-2 text-sm font-light transition-colors ${
-                    pathname === '/proveedores'
-                      ? 'border-white/80 text-white'
-                      : 'border-transparent text-quartz-lavender hover:border-inkline-violet hover:text-white'
-                  }`}
-                >
-                  Proveedores
-                </Link>
-                <Link
-                  href="/dashboard"
-                  className={`rounded-full border px-4 py-2 text-sm font-light transition-colors ${
-                    pathname.startsWith('/dashboard')
-                      ? 'border-white/80 text-white'
-                      : 'border-transparent text-quartz-lavender hover:border-inkline-violet hover:text-white'
-                  }`}
-                >
-                  Dashboard
-                </Link>
+                <nav className="flex items-center gap-5 xl:gap-6">
+                  <Link
+                    href="/servicios"
+                    className={cn(
+                      'text-sm font-light transition-colors',
+                      pathname === '/servicios'
+                        ? 'text-white'
+                        : 'text-quartz-lavender hover:text-white',
+                    )}
+                  >
+                    Servicios
+                  </Link>
+                  <Link
+                    href="/proveedores"
+                    className={cn(
+                      'text-sm font-light transition-colors',
+                      pathname === '/proveedores'
+                        ? 'text-white'
+                        : 'text-quartz-lavender hover:text-white',
+                    )}
+                  >
+                    Proveedores
+                  </Link>
+                  <Link
+                    href="/dashboard"
+                    className={cn(
+                      'text-sm font-light transition-colors',
+                      pathname.startsWith('/dashboard')
+                        ? 'text-white'
+                        : 'text-quartz-lavender hover:text-white',
+                    )}
+                  >
+                    Dashboard
+                  </Link>
+                </nav>
 
+                {/* Acciones de cuenta */}
+                <div className="flex items-center gap-4 xl:gap-5">
                 {/* Notifications Bell (plataforma) */}
                 <div className="relative" ref={notifRef}>
                   <button
@@ -657,9 +786,9 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                         ) : (
                           cartSinLeer.slice(0, 10).map((canal) => {
                             const otro = canal.id_cliente === user?.id_usuario ? canal.proveedor : canal.cliente;
-                            const nombre = [otro?.nombre, otro?.apellido].filter(Boolean).join(' ') || 'Conversación';
-                            return (
-                              <button
+                                const nombre = [otro?.nombre, otro?.apellido].filter(Boolean).join(' ') || 'Conversación';
+                                return (
+                                  <button
                                 key={canal.id_canal}
                                 onClick={() => handleCartItemClick(canal)}
                                 className="w-full border-b border-inkline-violet/40 px-4 py-3 text-left transition-colors hover:bg-white/5 bg-white/[0.03]"
@@ -750,6 +879,30 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                     </div>
                   ) : null}
                 </div>
+
+                {/* Modo blacklight (escritorio) */}
+                <button
+                  onClick={alternarBlacklight}
+                  onMouseEnter={() => setGestoLampara(false)}
+                  className={cn(
+                    'p-2 rounded-full transition-colors',
+                    blacklight
+                      ? 'text-amber-400 hover:text-amber-300 bg-amber-400/10'
+                      : 'text-quartz-lavender hover:text-white hover:bg-white/5',
+                  )}
+                  aria-label={blacklight ? 'Desactivar modo blacklight' : 'Activar modo blacklight'}
+                  aria-pressed={blacklight}
+                  title="Modo blacklight"
+                >
+                  <Lightbulb
+                    className={cn(
+                      'w-5 h-5 transition-all duration-300',
+                      gestoLampara && 'animate-lamp-gesture',
+                      blacklight && 'drop-shadow-[0_0_8px_rgba(250,204,21,0.9)]',
+                    )}
+                  />
+                </button>
+                </div>
               </>
             ) : (
               <div className="flex items-center gap-3">
@@ -761,43 +914,11 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                 </Link>
               </div>
             )}
-          </nav>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={alternarBlacklight}
-              onMouseEnter={() => setGestoLampara(false)}
-              className={cn(
-                'p-2 rounded-full transition-colors',
-                blacklight
-                  ? 'text-amber-400 hover:text-amber-300 bg-amber-400/10'
-                  : 'text-quartz-lavender hover:text-white hover:bg-white/5',
-              )}
-              aria-label={blacklight ? 'Desactivar modo blacklight' : 'Activar modo blacklight'}
-              aria-pressed={blacklight}
-              title="Modo blacklight"
-            >
-              <Lightbulb
-                className={cn(
-                  'w-5 h-5 transition-all duration-300',
-                  gestoLampara && 'animate-lamp-gesture',
-                  blacklight && 'drop-shadow-[0_0_8px_rgba(250,204,21,0.9)]',
-                )}
-              />
-            </button>
-
-            <button
-              onClick={alternarMenuMovil}
-              className="text-quartz-lavender hover:text-white md:hidden"
-              aria-label={menuAbierto ? 'Cerrar menú' : 'Abrir menú'}
-              aria-expanded={menuAbierto}
-            >
-              {menuAbierto ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-            </button>
           </div>
         </div>
 
-        {isAuthenticated && mostrarBannerLanzamiento && (
+        {/* Banner de lanzamiento: solo si el flex promocional no tiene promoción */}
+        {isAuthenticated && mostrarBannerLanzamiento && !promocionTop && (
           <div className="pb-3">
             <Link
               href="/novedades/anticipo-30"
