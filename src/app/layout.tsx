@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { ErrorBoundary } from "@sentry/nextjs";
 import "./globals.css";
 import AuthProvider from "@/components/providers/AuthProvider";
@@ -8,10 +8,11 @@ import BlacklightOverlay from "@/components/providers/BlacklightOverlay";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 
-const inter = Inter({
-  subsets: ["latin"],
+const inter = localFont({
+  src: "./fonts/Inter-Variable-latin.woff2",
   variable: "--font-inter",
   display: "swap",
+  weight: "100 900",
 });
 
 export const metadata: Metadata = {

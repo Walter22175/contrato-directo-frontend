@@ -223,11 +223,17 @@ export default function HomePage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Misma regla que el header (primera vigente por orden, ASC): la siguiente
+  // promo vigente es la del body y reemplaza a la galería de clientes.
+  // El resto (con imagen) sigue yendo al carrusel infinito de arriba.
+  const promoBody = promociones[1] ?? null;
+  const promosCarousel = promociones.filter((p, i) => i > 1 && Boolean(p.imagen_url));
+
   return (
     <div className="flex min-h-screen flex-col bg-void-navy">
 
       {!promocionesLoading && (
-        <PromocionCarousel promociones={promociones} />
+        <PromocionCarousel promociones={promosCarousel} />
       )}
 
       <main className="flex-1">
@@ -237,7 +243,7 @@ export default function HomePage() {
           <div className="absolute -top-40 left-1/4 h-[520px] w-[520px] rounded-full bg-pulse-cobalt/20 blur-[150px]" aria-hidden="true" />
           <div className="absolute bottom-0 right-0 h-[420px] w-[420px] rounded-full bg-signal-teal/10 blur-[130px]" aria-hidden="true" />
 
-          <div className="relative mx-auto grid max-w-[1200px] items-center gap-14 px-4 py-20 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:px-8 lg:py-28">
+          <div className="relative mx-auto grid max-w-[1600px] items-center gap-14 px-4 py-20 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:px-8 lg:py-28">
             <div>
               <p className="galileo-eyebrow text-signal-teal">Plataforma de servicios verificados</p>
               <h1 className="mt-6 max-w-2xl text-4xl font-extralight leading-[0.95] text-pure-white sm:text-5xl lg:text-6xl xl:text-7xl">
@@ -335,36 +341,40 @@ export default function HomePage() {
             </div>
 
             {/* Escultura de vidrio / panel de producto */}
-            <div className="relative mx-auto w-full max-w-md lg:max-w-none" aria-hidden="true">
-              <div className="relative aspect-square overflow-hidden rounded-[48px] border border-inkline-violet/60 bg-deep-indigo/60 p-6">
-                <div className="absolute -right-16 top-0 h-72 w-72 rounded-full bg-pulse-cobalt/30 blur-3xl animate-pulse-glow" />
-                <div className="absolute -left-12 bottom-0 h-64 w-64 rounded-full bg-signal-teal/15 blur-3xl" />
+            <div className="relative mx-auto w-full max-w-[340px]" aria-hidden="true">
+              <div className="animate-escudo-breathe relative aspect-square overflow-hidden rounded-[40px] border border-inkline-violet/60 bg-deep-indigo/60 p-4">
+                <div className="absolute -right-10 top-0 h-48 w-48 rounded-full bg-pulse-cobalt/30 blur-3xl animate-pulse-glow" />
+                <div className="absolute -left-8 bottom-0 h-44 w-44 rounded-full bg-signal-teal/15 blur-3xl" />
                 <div className="absolute inset-10 rounded-full border border-white/10" />
                 <div className="absolute inset-20 rounded-full border border-white/10" />
 
                 <div className="relative flex h-full flex-col items-center justify-center">
-                  <div className="animate-float-orb relative flex h-48 w-48 items-center justify-center rounded-full border border-white/20 bg-gradient-to-br from-cyan-teal/70 via-pulse-cobalt/60 to-deep-indigo/90 shadow-[0_0_120px_rgba(61,80,252,0.45)] sm:h-56 sm:w-56">
-                    <div className="absolute inset-5 rounded-full border border-white/20" />
-                    <div className="absolute inset-14 rounded-full bg-white/15 blur-md" />
-                    <ShieldCheck className="relative h-16 w-16 text-white/80" strokeWidth={1} />
+                  <div className="animate-float-orb relative flex h-28 w-28 items-center justify-center rounded-full border border-white/20 bg-gradient-to-br from-cyan-teal/70 via-pulse-cobalt/60 to-deep-indigo/90 shadow-[0_0_70px_rgba(61,80,252,0.45)] sm:h-32 sm:w-32">
+                    <div className="shield-ring absolute inset-0 rounded-full" />
+                    <div className="absolute inset-2.5 rounded-full border border-white/20" />
+                    <div className="absolute inset-6 rounded-full bg-white/15 blur-md" />
+                    <ShieldCheck className="relative h-9 w-9 text-white/80" strokeWidth={1} />
+                    <div className="absolute inset-0 overflow-hidden rounded-full">
+                      <div className="shield-shine absolute inset-y-0 left-0 w-full bg-gradient-to-r from-transparent via-white/70 to-transparent opacity-0" />
+                    </div>
                   </div>
                 </div>
 
-                <div className="absolute inset-x-5 bottom-5 rounded-[28px] border border-inkline-violet/70 bg-void-navy/85 p-5 backdrop-blur">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] uppercase tracking-[0.22em] text-mist-lilac">Contrato digital</span>
-                    <span className="rounded-full border border-green-400/30 bg-green-400/10 px-3 py-1 text-[10px] uppercase tracking-[0.16em] text-green-300">
+                <div className="absolute inset-x-[10%] bottom-[5%] rounded-[10px] border border-inkline-violet/70 bg-void-navy/85 p-2 backdrop-blur">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-[8px] uppercase tracking-[0.16em] text-mist-lilac">Contrato digital</span>
+                    <span className="rounded-full border border-green-400/30 bg-green-400/10 px-1 py-0.5 text-[7px] uppercase tracking-[0.1em] text-green-300">
                       Protegido
                     </span>
                   </div>
-                  <div className="mt-4 flex items-end justify-between">
+                  <div className="mt-1.5 flex items-end justify-between gap-1.5">
                     <div>
-                      <p className="text-xs text-mist-lilac">Pago en custodia</p>
-                      <p className="text-sm font-light text-quartz-lavender">Monto acordado</p>
+                      <p className="text-[8px] leading-tight text-mist-lilac">Pago en custodia</p>
+                      <p className="text-[9px] leading-tight font-light text-quartz-lavender">Monto acordado</p>
                     </div>
                     <div className="text-right">
-                      <p className="text-xs text-mist-lilac">Se libera</p>
-                      <p className="text-sm font-light text-quartz-lavender">Al conformar</p>
+                      <p className="text-[8px] leading-tight text-mist-lilac">Se libera</p>
+                      <p className="text-[9px] leading-tight font-light text-quartz-lavender">Al conformar</p>
                     </div>
                   </div>
                 </div>
@@ -375,7 +385,7 @@ export default function HomePage() {
 
         {/* Categories */}
         <section className="border-y border-inkline-violet/40 bg-deep-indigo/40 py-20">
-          <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8">
             <div className="mb-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
               <div>
                 <p className="galileo-eyebrow text-signal-teal">Catálogo</p>
@@ -412,7 +422,7 @@ export default function HomePage() {
         {/* Top proveedores */}
         {!topLoading && topProveedores.length > 0 && (
           <section className="border-b border-inkline-violet/40 py-20">
-            <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8">
               <div className="mb-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                 <div>
                   <p className="galileo-eyebrow text-signal-teal">Ranking</p>
@@ -476,7 +486,7 @@ export default function HomePage() {
 
         {/* Nosotros */}
         <section id="nosotros" className="py-24">
-          <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8">
             <div className="grid items-center gap-12 lg:grid-cols-2">
               <div>
                 <div className="mb-6 flex items-center gap-3">
@@ -530,18 +540,68 @@ export default function HomePage() {
 
         {/* Nuestros clientes */}
         <section id="clientes" className="overflow-hidden border-y border-inkline-violet/40 bg-deep-indigo/30 py-16">
-          <div className="mx-auto mb-10 max-w-[1200px] px-4 sm:px-6 lg:px-8">
-            <div className="text-center">
-              <p className="galileo-eyebrow text-signal-teal">Confianza</p>
-              <h2 className="mt-3 text-3xl font-extralight text-pure-white">Nuestros clientes</h2>
+          {promoBody ? (
+            /* Promo del body: reemplaza a la galería mientras haya una vigente
+               distinta a la que ya muestra el header. */
+            <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8">
+              <div className="relative overflow-hidden rounded-[35px] border border-inkline-violet/70 bg-deep-indigo/70">
+                {promoBody.imagen_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={promoBody.imagen_url}
+                    alt=""
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="galileo-gradient absolute inset-0" />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-r from-void-navy via-void-navy/90 to-void-navy/50" />
+                <div className="relative max-w-2xl px-6 py-12 sm:px-12 sm:py-16">
+                  <p className="galileo-eyebrow text-signal-teal">Promoción</p>
+                  <h2 className="mt-3 text-3xl font-extralight leading-tight text-pure-white sm:text-4xl">
+                    {promoBody.titulo}
+                  </h2>
+                  <p className="mt-4 text-base font-light leading-relaxed text-quartz-lavender sm:text-lg">
+                    {promoBody.descripcion}
+                  </p>
+                  <div className="mt-7 flex flex-wrap items-center gap-4">
+                    {Number(promoBody.precio) > 0 && (
+                      <span className="text-2xl font-bold text-cyan-300">
+                        {Number(promoBody.precio).toLocaleString('es-AR', {
+                          style: 'currency',
+                          currency: promoBody.moneda || 'ARS',
+                          minimumFractionDigits: 0,
+                        })}
+                      </span>
+                    )}
+                    {promoBody.enlace && (
+                      <Link
+                        href={promoBody.enlace}
+                        className="rounded-full bg-pulse-cobalt px-6 py-3 text-sm font-light text-white transition-colors hover:bg-[#2c3bd0]"
+                      >
+                        Ver promoción
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
-          <GaleriaClientes />
+          ) : (
+            <>
+              <div className="mx-auto mb-10 max-w-[1600px] px-4 sm:px-6 lg:px-8">
+                <div className="text-center">
+                  <p className="galileo-eyebrow text-signal-teal">Confianza</p>
+                  <h2 className="mt-3 text-3xl font-extralight text-pure-white">Nuestros clientes</h2>
+                </div>
+              </div>
+              <GaleriaClientes />
+            </>
+          )}
         </section>
 
         {/* Banner Quiero ser Proveedor */}
         <section className="py-20">
-          <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8">
             <div className="galileo-gradient relative overflow-hidden rounded-[35px] px-8 py-12 sm:px-12">
               <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/15 blur-3xl" aria-hidden="true" />
               <div className="absolute -bottom-24 left-1/4 h-64 w-64 rounded-full bg-white/10 blur-3xl" aria-hidden="true" />
@@ -566,7 +626,7 @@ export default function HomePage() {
 
         {/* Features */}
         <section className="pb-24">
-          <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-2xl text-center">
               <p className="galileo-eyebrow text-signal-teal">Diferenciales</p>
               <h2 className="mt-3 text-3xl font-extralight text-pure-white sm:text-4xl">¿Por qué Contrato Directo?</h2>
@@ -600,7 +660,7 @@ export default function HomePage() {
 
         {/* CTA */}
         <section className="pb-24">
-          <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8">
             <div className="relative overflow-hidden rounded-[35px] border border-inkline-violet/60 bg-deep-indigo/70 px-6 py-16 text-center sm:px-12">
               <div className="absolute left-1/2 top-0 h-64 w-64 -translate-x-1/2 -translate-y-1/2 rounded-full bg-pulse-cobalt/25 blur-3xl" aria-hidden="true" />
               <div className="absolute bottom-0 right-0 h-48 w-48 rounded-full bg-signal-teal/10 blur-3xl" aria-hidden="true" />
