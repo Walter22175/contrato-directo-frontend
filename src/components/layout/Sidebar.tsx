@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { useUiStore } from '@/store/ui';
+import api, { extractData } from '@/lib/api';
+import type { CanalComunicacion } from '@/types';
 import {
   LayoutDashboard,
   Search,
@@ -118,8 +120,39 @@ export default function Sidebar({ role = 'cliente' }: { role?: string }) {
   const router = useRouter();
   const logout = useAuthStore((s) => s.logout);
   const user = useAuthStore((s) => s.user);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const notificaciones = useNotificationStore((s) => s.notificaciones);
   const abierta = useUiStore((s) => s.sidebarAbierta);
   const cerrar = useUiStore((s) => s.cerrarSidebar);
+  const [mensajesSinLeer, setMensajesSinLeer] = useState(0);
+
+  const fetchSinLeer = useCallback(async () => {
+    if (!isAuthenticated) {
+      setMensajesSinLeer(0);
+      return;
+    }
+    try {
+      const res = await api.get('/mensajeria/canales');
+      const data = extractData<{ data?: CanalComunicacion[] } | CanalComunicacion[] | null>(res);
+      const lista = Array.isArray(data) ? data : data?.data || [];
+      setMensajesSinLeer(lista.reduce((acc, c) => acc + (c.mensajes_sin_leer ?? 0), 0));
+    } catch {
+      setMensajesSinLeer(0);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    void fetchSinLeer();
+    const id = setInterval(() => void fetchSinLeer(), 20000);
+    return () => clearInterval(id);
+  }, [fetchSinLeer]);
+
+  useEffect(() => {
+    const ultima = notificaciones[0];
+    if (ultima?.evento === 'nuevo_mensaje' || ultima?.evento === 'internal.message') {
+      void fetchSinLeer();
+    }
+  }, [notificaciones, fetchSinLeer]);
   const roles = getRolesActivos(user);
   const esSuperAdmin = roles.some((r) => r === 'super_admin');
   const adminLinksVisibles = adminLinks.filter((link) =>
@@ -195,6 +228,14 @@ className={cn(
               >
                 <Icon className="w-5 h-5" />
                 {link.label}
+                {link.href === '/mensajeria' && mensajesSinLeer > 0 && (
+                  <span
+                    className="ml-auto min-w-[18px] rounded-full bg-red-500 px-1.5 py-0.5 text-center text-[10px] font-semibold leading-none text-white"
+                    title={`${mensajesSinLeer} mensaje${mensajesSinLeer === 1 ? '' : 's'} sin leer`}
+                  >
+                    {mensajesSinLeer > 99 ? '99+' : mensajesSinLeer}
+                  </span>
+                )}
               </Link>
             );
           })}

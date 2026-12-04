@@ -1,15 +1,16 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuthStore } from '@/store/auth';
+import { useNotificationStore } from '@/store/notifications';
 import api, { extractData, mensajeError } from '@/lib/api';
 import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import {
   MessageSquare, Send, Plus, ArrowLeft, Clock, User,
-  DollarSign, Check, Loader2, X, Lock, BadgeCheck, Wallet
+  DollarSign, Check, CheckCheck, Loader2, X, Lock, BadgeCheck, Wallet
 } from 'lucide-react';
 import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto } from '@/types';
 
@@ -23,6 +24,10 @@ const UNIDADES_MEDIDA: { valor: string; etiqueta: string }[] = [
   { valor: 'semana', etiqueta: 'Por Semana' },
   { valor: 'mes', etiqueta: 'Por Mes' },
 ];
+
+const DIAS_RESALTE_NO_LEIDO = 90;
+const MS_POR_DIA = 86_400_000;
+const INTERVALO_REFRESCO_MS = 8000;
 
 export default function MensajeriaPage() {
   const { user } = useAuthStore();
@@ -61,25 +66,99 @@ export default function MensajeriaPage() {
   const deepLinkProcesado = useRef(false);
   const mensajesRef = useRef<MensajePrivado[]>([]);
   const selectedCanalRef = useRef<number | null>(null);
+  const [resaltadosNoLeidos, setResaltadosNoLeidos] = useState<Set<number>>(new Set());
+  // Instante en que se montó la página: los mensajes de terceros que lleguen
+  // después (aunque se marquen leídos en segundos) deben resaltarse hasta salir.
+  const t0Ref = useRef<number>(0);
+  const yoRef = useRef<string | null>(null);
+  useEffect(() => {
+    t0Ref.current = Date.now();
+  }, []);
+  useEffect(() => {
+    yoRef.current = user?.id_usuario ?? null;
+  }, [user]);
+
+  const obtenerCanales = useCallback(async (): Promise<CanalComunicacion[]> => {
+    if (!user?.id_usuario) return [];
+    try {
+      const res = await api.get('/mensajeria/canales');
+      const data = extractData<{ data?: CanalComunicacion[] } | CanalComunicacion[] | null>(res);
+      return Array.isArray(data) ? data : data?.data || [];
+    } catch {
+      return [];
+    }
+  }, [user?.id_usuario]);
 
   const fetchCanales = useCallback(async (): Promise<CanalComunicacion[]> => {
     if (!user?.id_usuario) return [];
     setCanalesLoading(true);
     try {
-      const res = await api.get('/mensajeria/canales');
-      const data = extractData<{ data?: CanalComunicacion[] } | CanalComunicacion[] | null>(res);
-      const lista = Array.isArray(data) ? data : data?.data || [];
+      const lista = await obtenerCanales();
       setCanales(lista);
       return lista;
-    } catch {
-      setCanales([]);
-      return [];
     } finally {
       setCanalesLoading(false);
     }
-  }, [user?.id_usuario]);
+  }, [user?.id_usuario, obtenerCanales]);
 
   useEffect(() => { fetchCanales(); }, [fetchCanales]);
+
+  const refrescarCanalesEnSegundoPlano = useCallback(async () => {
+    const lista = await obtenerCanales();
+    setCanales(lista);
+  }, [obtenerCanales]);
+
+  useEffect(() => {
+    const id = setInterval(() => { void refrescarCanalesEnSegundoPlano(); }, INTERVALO_REFRESCO_MS);
+    return () => clearInterval(id);
+  }, [refrescarCanalesEnSegundoPlano]);
+
+  // Al volver a la pestaña, refrescar de inmediato: los timers en segundo
+  // plano pueden quedar reducidos por el navegador y el mensaje "nuevo"
+  // no llegaría a reflejarse en la lista.
+  useEffect(() => {
+    const alVisible = () => {
+      if (document.visibilityState === 'visible') void refrescarCanalesEnSegundoPlano();
+    };
+    document.addEventListener('visibilitychange', alVisible);
+    return () => document.removeEventListener('visibilitychange', alVisible);
+  }, [refrescarCanalesEnSegundoPlano]);
+
+  const notificaciones = useNotificationStore((s) => s.notificaciones);
+
+  useEffect(() => {
+    setResaltadosNoLeidos((prev) => {
+      const nuevo = new Set(prev);
+      let cambio = false;
+      for (const c of canales) {
+        if (nuevo.has(c.id_canal)) continue;
+        const sinLeer = (c.mensajes_sin_leer ?? 0) > 0;
+        const fecha = c.ultimo_mensaje?.fecha_envio;
+        const msFecha = fecha ? new Date(fecha).getTime() : NaN;
+        if (Number.isNaN(msFecha)) {
+          if (sinLeer) {
+            nuevo.add(c.id_canal);
+            cambio = true;
+          }
+          continue;
+        }
+        // Dato corrupto (fecha muy en el futuro): no resaltar.
+        if (msFecha > Date.now() + MS_POR_DIA) continue;
+        // Llegó mientras esta página está abierta (aunque ya se haya marcado
+        // leído: en la práctica se lee a los pocos segundos de llegar).
+        const llegoAhora =
+          msFecha >= t0Ref.current &&
+          !!c.ultimo_mensaje?.id_emisor &&
+          c.ultimo_mensaje.id_emisor !== yoRef.current;
+        const dentroDeVentana = Date.now() - msFecha <= DIAS_RESALTE_NO_LEIDO * MS_POR_DIA;
+        if (llegoAhora || (sinLeer && dentroDeVentana)) {
+          nuevo.add(c.id_canal);
+          cambio = true;
+        }
+      }
+      return cambio ? nuevo : prev;
+    });
+  }, [canales]);
 
   // Búsqueda de proveedores por nombre para "Nueva consulta"
   useEffect(() => {
@@ -152,6 +231,21 @@ export default function MensajeriaPage() {
       /* se ignora: la lista se refresca al volver */
     }
   };
+
+  useEffect(() => {
+    const nueva = notificaciones[0];
+    // nuevo_mensaje: mensajes de canales de consulta. internal.message: mensajes
+    // de canales con contrato (dispara un evento distinto en el backend).
+    if (nueva?.evento !== 'nuevo_mensaje' && nueva?.evento !== 'internal.message') return;
+    void refrescarCanalesEnSegundoPlano();
+    // Si el mensaje es del canal abierto, recargarlo al instante (el payload
+    // del socket incluye id_canal desde el backend).
+    const idCanal = nueva.id_canal != null ? Number(nueva.id_canal) : null;
+    if (idCanal != null && idCanal === selectedCanalRef.current) {
+      void cargarMensajes(idCanal);
+      void refrescarCanal(idCanal);
+    }
+  }, [notificaciones, refrescarCanalesEnSegundoPlano]);
 
   const cargarPresupuestos = async (idCanal: number) => {
     try {
@@ -351,6 +445,40 @@ export default function MensajeriaPage() {
     return canal.id_cliente === user.id_usuario ? canal.proveedor : canal.cliente;
   };
 
+  const [gruposExpandidos, setGruposExpandidos] = useState<Set<string>>(new Set());
+
+  // Un contenedor por persona: agrupa todos los canales con el mismo usuario.
+  const grupos = useMemo(() => {
+    const mapa = new Map<
+      string,
+      { id: string; nombre: string; canales: CanalComunicacion[]; sinLeer: number; resaltado: boolean; ultimaActividad: number }
+    >();
+    for (const c of canales) {
+      const otro = otroParticipante(c);
+      const id = otro?.id_usuario ?? `canal-${c.id_canal}`;
+      const nombre = otro ? [otro.nombre, otro.apellido].filter(Boolean).join(' ') || 'Usuario' : 'Usuario';
+      const fecha = c.ultimo_mensaje?.fecha_envio ? new Date(c.ultimo_mensaje.fecha_envio).getTime() : 0;
+      const g = mapa.get(id);
+      if (g) {
+        g.canales.push(c);
+        g.sinLeer += c.mensajes_sin_leer ?? 0;
+        g.resaltado = g.resaltado || resaltadosNoLeidos.has(c.id_canal);
+        g.ultimaActividad = Math.max(g.ultimaActividad, fecha);
+      } else {
+        mapa.set(id, {
+          id,
+          nombre,
+          canales: [c],
+          sinLeer: c.mensajes_sin_leer ?? 0,
+          resaltado: resaltadosNoLeidos.has(c.id_canal),
+          ultimaActividad: fecha,
+        });
+      }
+    }
+    return [...mapa.values()].sort((a, b) => b.ultimaActividad - a.ultimaActividad);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canales, resaltadosNoLeidos, user]);
+
   const esProveedor = (user?.usuario_roles ?? []).some(
     (ur) => ur.activo && ur.rol?.nombre === 'proveedor',
   );
@@ -435,42 +563,100 @@ export default function MensajeriaPage() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {canales.map((c) => {
-                    const otro = otroParticipante(c);
-                    const nombre = otro
-                      ? [otro.nombre, otro.apellido].filter(Boolean).join(' ') || 'Usuario'
-                      : 'Usuario';
+                  {grupos.map((g) => {
+                    const unCanal = g.canales.length === 1;
+                    const expandido = gruposExpandidos.has(g.id);
+                    const canalSeleccionadoEnGrupo = g.canales.some(
+                      (c) => selectedCanal?.id_canal === c.id_canal,
+                    );
+                    const ordenados = [...g.canales].sort((a, b) => {
+                      const fa = a.ultimo_mensaje?.fecha_envio ? new Date(a.ultimo_mensaje.fecha_envio).getTime() : 0;
+                      const fb = b.ultimo_mensaje?.fecha_envio ? new Date(b.ultimo_mensaje.fecha_envio).getTime() : 0;
+                      return fb - fa;
+                    });
                     return (
-                      <button
-                        key={c.id_canal}
-                        onClick={() => abrirCanal(c)}
-                        className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left transition-colors ${
-                          selectedCanal?.id_canal === c.id_canal
-                            ? 'bg-cyan-500/10 border border-cyan-500/30'
-                            : 'bg-slate-800/50 hover:bg-slate-700'
-                        }`}
-                      >
-                        <div className="w-7 h-7 bg-slate-700 rounded-full flex items-center justify-center flex-shrink-0">
-                          <User className="w-3.5 h-3.5 text-slate-300" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-xs text-white truncate">{nombre}</p>
-                          <p className="text-[10px] text-slate-500 truncate">
-                            {c.tipo_canal === 'consulta' ? 'Consulta de presupuesto' : 'Transacción'}
-                            {c.presupuesto_enviado_en && !c.id_transaccion && (
-                              <span className="text-cyan-400 font-semibold"> · Presupuesto listo</span>
-                            )}
-                            {c.presupuesto_enviado_en && c.id_transaccion && (
-                              <span className="text-green-400 font-semibold"> · Pagado</span>
-                            )}
-                          </p>
-                        </div>
-                        {c.mensajes_sin_leer && c.mensajes_sin_leer > 0 && (
-                          <span className="w-4 h-4 bg-red-500 text-white text-[10px] rounded-full flex items-center justify-center">
-                            {c.mensajes_sin_leer}
-                          </span>
+                      <div key={g.id} className="space-y-1">
+                        <button
+                          onClick={() => {
+                            if (unCanal) {
+                              abrirCanal(g.canales[0]);
+                              return;
+                            }
+                            setGruposExpandidos((prev) => {
+                              const nuevo = new Set(prev);
+                              if (nuevo.has(g.id)) nuevo.delete(g.id);
+                              else nuevo.add(g.id);
+                              return nuevo;
+                            });
+                            const conSinLeer =
+                              ordenados.find((c) => resaltadosNoLeidos.has(c.id_canal)) ?? ordenados[0];
+                            if (conSinLeer) abrirCanal(conSinLeer);
+                          }}
+                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left transition-colors border-2 ${
+                            canalSeleccionadoEnGrupo
+                              ? `border-cyan-400/70 bg-cyan-500/15${g.resaltado ? ' nuevo-flash' : ''}`
+                              : g.resaltado
+                                ? 'border-emerald-400 bg-emerald-500/20 nuevo-flash shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_18px_-14px_rgba(16,185,129,0.95)]'
+                                : 'border-transparent bg-slate-800/50 hover:bg-slate-700'
+                          }`}
+                        >
+                          <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${g.resaltado ? 'bg-emerald-400 text-emerald-950' : 'bg-slate-700'}`}>
+                            <User className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className={`text-xs text-white truncate ${g.resaltado ? 'font-semibold' : ''}`}>{g.nombre}</p>
+                            <p className="text-[10px] text-slate-500 truncate">
+                              {unCanal
+                                ? g.canales[0].tipo_canal === 'consulta'
+                                  ? 'Consulta de presupuesto'
+                                  : 'Transacción'
+                                : `${g.canales.length} conversaciones`}
+                              {unCanal && g.canales[0].presupuesto_enviado_en && !g.canales[0].id_transaccion && (
+                                <span className="text-cyan-400 font-semibold"> · Presupuesto listo</span>
+                              )}
+                              {unCanal && g.canales[0].presupuesto_enviado_en && g.canales[0].id_transaccion && (
+                                <span className="text-green-400 font-semibold"> · Pagado</span>
+                              )}
+                            </p>
+                          </div>
+                          {g.sinLeer > 0 && (
+                            <span className="min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-semibold rounded-full flex items-center justify-center">
+                              {g.sinLeer}
+                            </span>
+                          )}
+                        </button>
+                        {!unCanal && expandido && (
+                          <div className="ml-6 space-y-1">
+                            {ordenados.map((c) => {
+                              const resaltadoCanal = resaltadosNoLeidos.has(c.id_canal);
+                              const seleccionado = selectedCanal?.id_canal === c.id_canal;
+                              return (
+                                <button
+                                  key={c.id_canal}
+                                  onClick={() => abrirCanal(c)}
+                                  className={`w-full flex items-center gap-2 px-2 py-1 rounded text-left text-[11px] transition-colors border ${
+                                    seleccionado
+                                      ? 'border-cyan-400/70 bg-cyan-500/15 text-white'
+                                      : resaltadoCanal
+                                        ? 'border-emerald-400/70 bg-emerald-500/10 text-emerald-100'
+                                        : 'border-slate-700 bg-slate-900/40 text-slate-300 hover:bg-slate-800'
+                                  }`}
+                                >
+                                  <span className="flex-1 min-w-0 truncate">
+                                    {c.tipo_canal === 'consulta' ? 'Consulta de presupuesto' : 'Transacción'}
+                                  </span>
+                                  {resaltadoCanal && (c.mensajes_sin_leer ?? 0) > 0 && (
+                                    <span className="min-w-[16px] h-4 px-1 bg-red-500 text-white text-[9px] font-semibold rounded-full flex items-center justify-center">
+                                      {c.mensajes_sin_leer}
+                                    </span>
+                                  )}
+                                  {seleccionado && <MessageSquare className="w-3 h-3" />}
+                                </button>
+                              );
+                            })}
+                          </div>
                         )}
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -696,8 +882,19 @@ export default function MensajeriaPage() {
                                 : 'bg-emerald-900/50 text-emerald-50 border border-emerald-500/60 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
                           }`}>
                             <p className="text-sm whitespace-pre-wrap break-words">{m.contenido}</p>
-                            <p className="text-[10px] text-slate-400 mt-1 text-right">
-                              {new Date(m.fecha_envio).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
+                            <p className="text-[10px] mt-1 text-right flex items-center justify-end gap-1">
+                              <span className={esYo ? 'text-cyan-100/80' : 'text-slate-400'}>
+                                {new Date(m.fecha_envio).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                              {esYo && (m.leido ? (
+                                <span className="inline-flex items-center gap-0.5 text-emerald-200 font-medium" title="Visto por la otra parte">
+                                  <CheckCheck className="w-3 h-3" /> Visto
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-0.5 text-cyan-100/70" title="Mensaje enviado">
+                                  <Check className="w-3 h-3" /> Enviado
+                                </span>
+                              ))}
                             </p>
                           </div>
                         </div>

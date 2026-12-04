@@ -3,6 +3,7 @@
  */
 import '../pages/setup';
 import { render, screen } from '@testing-library/react';
+import api from '@/lib/api';
 import Sidebar from '@/components/layout/Sidebar';
 import { useAuthStore } from '@/store/auth';
 
@@ -51,5 +52,31 @@ describe('Sidebar', () => {
         authStore.mockImplementation(implementacionOriginal);
       }
     }
+  });
+
+  it('muestra el contador rojo en Consultas cuando hay mensajes sin leer', async () => {
+    (api.get as jest.Mock).mockImplementation((url: string) => {
+      if (url === '/mensajeria/canales') {
+        return Promise.resolve({
+          data: {
+            statusCode: 200,
+            timestamp: '',
+            data: {
+              data: [
+                { id_canal: 1, mensajes_sin_leer: 2 },
+                { id_canal: 2, mensajes_sin_leer: 1 },
+                { id_canal: 3, mensajes_sin_leer: 0 },
+              ],
+              meta: { total: 3 },
+            },
+          },
+        });
+      }
+      return Promise.resolve({ data: { statusCode: 200, timestamp: '', data: {} } });
+    });
+
+    render(<Sidebar />);
+
+    expect(await screen.findByText('3')).toBeInTheDocument();
   });
 });
