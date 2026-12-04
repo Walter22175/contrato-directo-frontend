@@ -2,11 +2,19 @@
  * @jest-environment jsdom
  */
 import './setup';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import api from '@/lib/api';
 import MisServiciosPage from '@/app/dashboard/mis-servicios/page';
 
 describe('MisServiciosPage', () => {
+  beforeEach(() => {
+    // La página exige sesión con token en localStorage para traer y mostrar servicios.
+    localStorage.setItem('access_token', 'test-access-token');
+  });
+
+  afterEach(() => {
+    localStorage.removeItem('access_token');
+  });
   it('renders the page title', async () => {
     await act(async () => {
       render(<MisServiciosPage />);
@@ -54,18 +62,26 @@ describe('MisServiciosPage', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('abrir-agregar-servicio'));
     });
-    expect(screen.getByTestId('modal-agregar-servicio')).toBeInTheDocument();
-    expect(screen.getByText('Plomería')).toBeInTheDocument();
+    const modal = screen.getByTestId('modal-agregar-servicio');
+    expect(modal).toBeInTheDocument();
+    expect(within(modal).getByText('Plomería')).toBeInTheDocument();
 
     await act(async () => {
-      fireEvent.click(screen.getByText('Plomería'));
+      fireEvent.click(within(modal).getByText('Plomería'));
+    });
+    // El precio es obligatorio y mayor a 0 para poder agregar el servicio.
+    await act(async () => {
+      fireEvent.change(within(modal).getByPlaceholderText('0'), {
+        target: { value: '100' },
+      });
     });
     await act(async () => {
-      fireEvent.click(screen.getByText('Agregar a mi muro'));
+      fireEvent.click(within(modal).getByText('Agregar a mi muro'));
     });
 
     expect(api.post).toHaveBeenCalledWith('/servicios/mis-servicios', {
       id_servicio: 5,
+      precio_estimado: 100,
       moneda: 'ARS',
     });
     expect(screen.queryByTestId('modal-agregar-servicio')).not.toBeInTheDocument();
