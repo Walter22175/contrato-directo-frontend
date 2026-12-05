@@ -864,6 +864,7 @@ export interface CanalComunicacion {
   } | null;
   ultimo_mensaje?: MensajePrivado | null;
   mensajes_sin_leer?: number;
+  transaccion?: Transaccion | null;
   cliente?: Partial<Usuario>;
   proveedor?: Partial<Usuario>;
 }

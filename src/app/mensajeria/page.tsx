@@ -8,11 +8,14 @@ import { useNotificationStore } from '@/store/notifications';
 import api, { extractData, mensajeError } from '@/lib/api';
 import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import { useConfigPublica } from '@/hooks/useConfigPublica';
 import {
   MessageSquare, Send, Plus, ArrowLeft, Clock, User,
-  DollarSign, Check, CheckCheck, Loader2, X, Lock, BadgeCheck, Wallet
+  DollarSign, Check, CheckCheck, Loader2, X, Lock, BadgeCheck, Wallet,
+  FileText, PenLine, Eye
 } from 'lucide-react';
-import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto } from '@/types';
+import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto, Contrato } from '@/types';
 
 const UNIDADES_MEDIDA: { valor: string; etiqueta: string }[] = [
   { valor: 'hora', etiqueta: 'Por Hora' },
@@ -32,6 +35,7 @@ const INTERVALO_REFRESCO_MS = 8000;
 export default function MensajeriaPage() {
   const { user } = useAuthStore();
   const router = useRouter();
+  const { monto_maximo_servicio_rapido: topeServicioExpress } = useConfigPublica();
   const [canales, setCanales] = useState<CanalComunicacion[]>([]);
   const [canalesLoading, setCanalesLoading] = useState(true);
 
@@ -57,9 +61,18 @@ export default function MensajeriaPage() {
   const [unidadMedidaPresupuesto, setUnidadMedidaPresupuesto] = useState('');
   const [descripcionPresupuesto, setDescripcionPresupuesto] = useState('');
   const [enviandoPresupuesto, setEnviandoPresupuesto] = useState(false);
+  const [confirmandoEnvioPresupuesto, setConfirmandoEnvioPresupuesto] = useState(false);
   const [pagando, setPagando] = useState(false);
   const [presupuestos, setPresupuestos] = useState<Presupuesto[]>([]);
   const [pagandoId, setPagandoId] = useState<number | null>(null);
+  // Acuerdo digital para presupuestos que superan el tope de Servicio Express
+  const [contratoAcuerdo, setContratoAcuerdo] = useState<Contrato | null>(null);
+  const [cargandoContrato, setCargandoContrato] = useState(false);
+  const [modalAcuerdoAbierto, setModalAcuerdoAbierto] = useState(false);
+  const [confirmandoFirma, setConfirmandoFirma] = useState(false);
+  const [firmandoAcuerdo, setFirmandoAcuerdo] = useState(false);
+  const [abriendoPdf, setAbriendoPdf] = useState(false);
+  const [abriendoPdfPreview, setAbriendoPdfPreview] = useState(false);
   const [ajustando, setAjustando] = useState(false);
   const [ajusteAbierto, setAjusteAbierto] = useState(false);
   const [motivoAjuste, setMotivoAjuste] = useState('');
@@ -179,7 +192,7 @@ export default function MensajeriaPage() {
     return () => clearTimeout(id);
   }, [busquedaProveedor, abrirConsulta]);
 
-  const cargarMensajes = async (idCanal: number) => {
+  const cargarMensajes = useCallback(async (idCanal: number) => {
     try {
       const res = await api.get(`/mensajeria/canales/${idCanal}/mensajes`);
       const data = extractData<{ data?: MensajePrivado[] } | MensajePrivado[] | null>(res);
@@ -192,7 +205,7 @@ export default function MensajeriaPage() {
     } finally {
       setMensajesLoading(false);
     }
-  };
+  }, []);
 
   // Marca como leídos los mensajes recibidos (no enviados por mí) de un canal
   const marcarLeidosDelCanal = async (idCanal: number, lista: MensajePrivado[]) => {
@@ -219,18 +232,37 @@ export default function MensajeriaPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const refrescarCanal = async (idCanal: number) => {
+  const cargarContrato = useCallback(async (idTransaccion: string): Promise<Contrato | null> => {
+    setCargandoContrato(true);
+    try {
+      const res = await api.get('/contratos', {
+        params: { id_transaccion: idTransaccion },
+      });
+      const data = extractData<Contrato[] | { data?: Contrato[] } | null>(res);
+      const lista = Array.isArray(data) ? data : data?.data || [];
+      const contrato = lista[0] ?? null;
+      setContratoAcuerdo(contrato);
+      return contrato;
+    } catch {
+      return null;
+    } finally {
+      setCargandoContrato(false);
+    }
+  }, []);
+
+  const refrescarCanal = useCallback(async (idCanal: number) => {
     try {
       const res = await api.get(`/mensajeria/canales/${idCanal}`);
       const data = extractData<CanalComunicacion | null>(res);
       if (data) {
         setSelectedCanal((prev) => (prev && prev.id_canal === idCanal ? data : prev));
         setCanales((prev) => prev.map((c) => (c.id_canal === idCanal ? { ...c, ...data } : c)));
+        if (data.id_transaccion) void cargarContrato(data.id_transaccion);
       }
     } catch {
       /* se ignora: la lista se refresca al volver */
     }
-  };
+  }, [cargarContrato]);
 
   useEffect(() => {
     const nueva = notificaciones[0];
@@ -245,7 +277,7 @@ export default function MensajeriaPage() {
       void cargarMensajes(idCanal);
       void refrescarCanal(idCanal);
     }
-  }, [notificaciones, refrescarCanalesEnSegundoPlano]);
+  }, [notificaciones, refrescarCanalesEnSegundoPlano, cargarMensajes, refrescarCanal]);
 
   const cargarPresupuestos = async (idCanal: number) => {
     try {
@@ -265,8 +297,13 @@ export default function MensajeriaPage() {
     setMontoPresupuesto('');
     setUnidadMedidaPresupuesto('');
     setDescripcionPresupuesto('');
+    setContratoAcuerdo(null);
+    setModalAcuerdoAbierto(false);
+    setConfirmandoFirma(false);
+    setConfirmandoEnvioPresupuesto(false);
     void cargarMensajes(canal.id_canal);
     void cargarPresupuestos(canal.id_canal);
+    if (canal.id_transaccion) void cargarContrato(canal.id_transaccion);
     // Al abrir la conversación se marcan como leídos y se limpia el contador
     if ((canal.mensajes_sin_leer ?? 0) > 0) {
       setCanales((prev) =>
@@ -384,6 +421,41 @@ export default function MensajeriaPage() {
       if (status === 409) await refrescarCanal(selectedCanal.id_canal);
     } finally {
       setEnviandoPresupuesto(false);
+      setConfirmandoEnvioPresupuesto(false);
+    }
+  };
+
+  /** El proveedor revisa el acuerdo antes de firmarlo y enviarlo. */
+  const verPdfPrevisualizacion = async () => {
+    if (!selectedCanal) return;
+    const montoNum = parseFloat(montoPresupuesto);
+    if (!montoNum || montoNum <= 0) {
+      setError('Ingresá un monto válido');
+      return;
+    }
+    setAbriendoPdfPreview(true);
+    setError(null);
+    try {
+      const res = await api.post(
+        `/mensajeria/canales/${selectedCanal.id_canal}/acuerdo-previsualizacion`,
+        {
+          monto: montoNum,
+          moneda: 'ARS',
+          ...(unidadMedidaPresupuesto ? { unidad_medida: unidadMedidaPresupuesto } : {}),
+          ...(descripcionPresupuesto.trim()
+            ? { descripcion: descripcionPresupuesto.trim() }
+            : {}),
+        },
+        { responseType: 'blob' },
+      );
+      if (typeof URL.createObjectURL !== 'function') return;
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e: unknown) {
+      setError(mensajeError(e, 'No se pudo abrir la previsualización del acuerdo'));
+    } finally {
+      setAbriendoPdfPreview(false);
     }
   };
 
@@ -440,6 +512,104 @@ export default function MensajeriaPage() {
     }
   };
 
+  /**
+   * Supera el tope Express: crea (o recupera) la transacción, carga el contrato
+   * digital generado por el backend y abre el modal para firmarlo en el chat.
+   */
+  const iniciarFirmaYPago = async (idPresupuesto?: number) => {
+    if (!selectedCanal) return;
+    setPagando(true);
+    if (idPresupuesto != null) setPagandoId(idPresupuesto);
+    setError(null);
+    try {
+      const res = await api.post(
+        `/mensajeria/canales/${selectedCanal.id_canal}/transaccion`,
+        idPresupuesto != null ? { id_presupuesto: idPresupuesto } : {},
+      );
+      const data = extractData<{ id_transaccion?: string; id_contrato?: string | null } | null>(res);
+      const idTx = data?.id_transaccion;
+      if (!idTx) {
+        setError('La transacción se creó pero no se pudo obtener el acuerdo');
+        return;
+      }
+
+      await refrescarCanal(selectedCanal.id_canal);
+      await cargarPresupuestos(selectedCanal.id_canal);
+
+      const contrato = await cargarContrato(idTx);
+      if (!contrato) {
+        setError('Se generó la transacción pero no se pudo cargar el acuerdo para firmar');
+        return;
+      }
+      setModalAcuerdoAbierto(true);
+    } catch (e: unknown) {
+      setError(mensajeError(e, 'No se pudo generar el acuerdo de pago'));
+    } finally {
+      setPagando(false);
+      setPagandoId(null);
+    }
+  };
+
+  /** Decide entre pago directo (Express) o firma del acuerdo (más del tope). */
+  const procesarPagoPresupuesto = async (idPresupuesto?: number, monto?: number) => {
+    if (!selectedCanal) return;
+    const montoFinal = monto ?? Number(selectedCanal.presupuesto_monto ?? 0);
+    if (montoFinal <= topeServicioExpress) {
+      await pagarPresupuesto(idPresupuesto);
+      return;
+    }
+    if (selectedCanal.id_transaccion && contratoAcuerdo?.estado === 'firmado') {
+      router.push(`/checkout?id_transaccion=${selectedCanal.id_transaccion}`);
+      return;
+    }
+    await iniciarFirmaYPago(idPresupuesto);
+  };
+
+  /** Abre el PDF del acuerdo en una pestaña nueva (blob autenticado). */
+  const abrirPdfAcuerdo = async (tipo: 'borrador' | 'firmado') => {
+    if (!contratoAcuerdo) return;
+    setAbriendoPdf(true);
+    setError(null);
+    try {
+      const res = await api.get(`/contratos/${contratoAcuerdo.id_contrato}/pdf-${tipo}`, {
+        responseType: 'blob',
+      });
+      if (typeof URL.createObjectURL !== 'function') return;
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e: unknown) {
+      setError(mensajeError(e, 'No se pudo abrir el PDF del acuerdo'));
+    } finally {
+      setAbriendoPdf(false);
+    }
+  };
+
+  const verPdfAcuerdo = () => abrirPdfAcuerdo('borrador');
+  const verPdfEstado = () =>
+    abrirPdfAcuerdo(contratoAcuerdo?.estado === 'firmado' ? 'firmado' : 'borrador');
+
+  /** Registra la firma electrónica del cliente desde el chat. */
+  const firmarAcuerdo = async () => {
+    if (!contratoAcuerdo) return;
+    setFirmandoAcuerdo(true);
+    setError(null);
+    try {
+      await api.post(`/contratos/${contratoAcuerdo.id_contrato}/firmar`, {
+        proveedor_firma: 'docusign',
+      });
+      setConfirmandoFirma(false);
+      const actualizado = await cargarContrato(contratoAcuerdo.id_transaccion);
+      if (!actualizado && selectedCanal) {
+        await refrescarCanal(selectedCanal.id_canal);
+      }
+    } catch (e: unknown) {
+      setError(mensajeError(e, 'No se pudo registrar la firma del acuerdo'));
+    } finally {
+      setFirmandoAcuerdo(false);
+    }
+  };
+
   const otroParticipante = (canal: CanalComunicacion): Partial<Usuario> | null | undefined => {
     if (!user) return null;
     return canal.id_cliente === user.id_usuario ? canal.proveedor : canal.cliente;
@@ -487,6 +657,27 @@ export default function MensajeriaPage() {
     user && selectedCanal && selectedCanal.id_proveedor === user.id_usuario
   );
 
+  const transaccionCanal = selectedCanal?.transaccion ?? null;
+  const montoTransaccion = Number(
+    transaccionCanal?.monto_acordado ?? selectedCanal?.presupuesto_monto ?? 0,
+  );
+  const firmasExitosas = (contratoAcuerdo?.firmas ?? []).filter(
+    (f) => f.estado === 'exitosa',
+  );
+  const presupuestoSuperaTope =
+    Number.parseFloat(montoPresupuesto) > topeServicioExpress;
+  const firmaClienteAcuerdo = firmasExitosas.some(
+    (f) => f.id_usuario === selectedCanal?.id_cliente,
+  );
+  const firmaProveedorAcuerdo = firmasExitosas.some(
+    (f) => f.id_usuario === selectedCanal?.id_proveedor,
+  );
+  const yaFirmeAcuerdo = !!user && firmasExitosas.some((f) => f.id_usuario === user.id_usuario);
+  const acuerdoFirmado = contratoAcuerdo?.estado === 'firmado';
+  const pagoRealizado = ['en_custodia', 'completada', 'en_disputa'].includes(
+    transaccionCanal?.estado ?? '',
+  );
+
   const etiquetaUnidad = (valor?: string | null) => {
     if (!valor) return '';
     return UNIDADES_MEDIDA.find((u) => u.valor === valor)?.etiqueta ?? valor;
@@ -522,11 +713,11 @@ export default function MensajeriaPage() {
   }
 
   return (
-    <div className="max-w-[1500px] mx-auto px-2 sm:px-3 py-3">
+    <div className="max-w-[1800px] mx-auto px-1 sm:px-2 py-2">
       <div className="flex items-center justify-between mb-3">
         <div>
-          <h1 className="text-lg font-bold text-white">Mensajería</h1>
-          <p className="text-slate-400 text-[11px]">
+          <h1 className="text-xl font-bold text-white">Mensajería</h1>
+          <p className="text-slate-400 text-xs sm:text-sm">
             Coordiná los detalles por chat. El proveedor envía el presupuesto y vos lo pagás desde acá.
           </p>
         </div>
@@ -550,12 +741,12 @@ export default function MensajeriaPage() {
         </div>
       )}
 
-      <div className="grid lg:grid-cols-12 gap-3">
+      <div className="grid lg:grid-cols-12 gap-2">
         {/* Lista de canales */}
         <div className="lg:col-span-3 space-y-2">
-          <Card>
-            <div className="p-2.5">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Tus conversaciones</h2>
+          <Card className="p-1.5 sm:p-2">
+            <div className="p-1 sm:p-1.5">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Tus conversaciones</h2>
               {canales.length === 0 ? (
                 <div className="text-center py-8 text-slate-400 text-sm">
                   No tenés conversaciones aún.<br />
@@ -592,7 +783,7 @@ export default function MensajeriaPage() {
                               ordenados.find((c) => resaltadosNoLeidos.has(c.id_canal)) ?? ordenados[0];
                             if (conSinLeer) abrirCanal(conSinLeer);
                           }}
-                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left transition-colors border-2 ${
+                          className={`w-full flex items-center gap-2 px-1.5 sm:px-2 py-2 rounded-md text-left transition-colors border-2 ${
                             canalSeleccionadoEnGrupo
                               ? `border-cyan-400/70 bg-cyan-500/15${g.resaltado ? ' nuevo-flash' : ''}`
                               : g.resaltado
@@ -600,33 +791,51 @@ export default function MensajeriaPage() {
                                 : 'border-transparent bg-slate-800/50 hover:bg-slate-700'
                           }`}
                         >
-                          <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${g.resaltado ? 'bg-emerald-400 text-emerald-950' : 'bg-slate-700'}`}>
-                            <User className="w-3.5 h-3.5" />
+                          <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${g.resaltado ? 'bg-emerald-400 text-emerald-950' : 'bg-slate-700'}`}>
+                            <User className="w-4 h-4" />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className={`text-xs text-white truncate ${g.resaltado ? 'font-semibold' : ''}`}>{g.nombre}</p>
-                            <p className="text-[10px] text-slate-500 truncate">
+                            <p className={`text-sm text-white truncate ${g.resaltado ? 'font-semibold' : ''}`}>{g.nombre}</p>
+                            <p className="text-xs text-slate-500 truncate">
                               {unCanal
                                 ? g.canales[0].tipo_canal === 'consulta'
-                                  ? 'Consulta de presupuesto'
+                                  ? (
+                                    <>
+                                      Consulta de presupuesto
+                                      {g.canales[0].servicio?.nombre && (
+                                        <>
+                                          :{' '}
+                                          <span className="text-cyan-300 font-semibold">
+                                            {g.canales[0].servicio.nombre}
+                                          </span>
+                                        </>
+                                      )}
+                                    </>
+                                  )
                                   : 'Transacción'
                                 : `${g.canales.length} conversaciones`}
                               {unCanal && g.canales[0].presupuesto_enviado_en && !g.canales[0].id_transaccion && (
                                 <span className="text-cyan-400 font-semibold"> · Presupuesto listo</span>
                               )}
-                              {unCanal && g.canales[0].presupuesto_enviado_en && g.canales[0].id_transaccion && (
+                              {unCanal &&
+                                g.canales[0].id_transaccion &&
+                                Number(g.canales[0].transaccion?.monto_acordado ?? g.canales[0].presupuesto_monto ?? 0) > topeServicioExpress &&
+                                !['en_custodia', 'completada', 'en_disputa'].includes(g.canales[0].transaccion?.estado ?? '') && (
+                                  <span className="text-amber-400 font-semibold"> · Firma pendiente</span>
+                                )}
+                              {unCanal && g.canales[0].transaccion?.estado === 'en_custodia' && (
                                 <span className="text-green-400 font-semibold"> · Pagado</span>
                               )}
                             </p>
                           </div>
                           {g.sinLeer > 0 && (
-                            <span className="min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-[10px] font-semibold rounded-full flex items-center justify-center">
+                            <span className="min-w-5 h-5 px-1 bg-red-500 text-white text-xs font-semibold rounded-full flex items-center justify-center">
                               {g.sinLeer}
                             </span>
                           )}
                         </button>
                         {!unCanal && expandido && (
-                          <div className="ml-6 space-y-1">
+                          <div className="ml-4 space-y-1">
                             {ordenados.map((c) => {
                               const resaltadoCanal = resaltadosNoLeidos.has(c.id_canal);
                               const seleccionado = selectedCanal?.id_canal === c.id_canal;
@@ -634,7 +843,7 @@ export default function MensajeriaPage() {
                                 <button
                                   key={c.id_canal}
                                   onClick={() => abrirCanal(c)}
-                                  className={`w-full flex items-center gap-2 px-2 py-1 rounded text-left text-[11px] transition-colors border ${
+                                  className={`w-full flex items-center gap-2 px-1.5 sm:px-2 py-1.5 rounded text-left text-xs transition-colors border ${
                                     seleccionado
                                       ? 'border-cyan-400/70 bg-cyan-500/15 text-white'
                                       : resaltadoCanal
@@ -643,10 +852,22 @@ export default function MensajeriaPage() {
                                   }`}
                                 >
                                   <span className="flex-1 min-w-0 truncate">
-                                    {c.tipo_canal === 'consulta' ? 'Consulta de presupuesto' : 'Transacción'}
+                                    {c.tipo_canal === 'consulta' ? (
+                                      <>
+                                        Consulta de presupuesto
+                                        {c.servicio?.nombre && (
+                                          <>
+                                            :{' '}
+                                            <span className="text-cyan-300 font-semibold">
+                                              {c.servicio.nombre}
+                                            </span>
+                                          </>
+                                        )}
+                                      </>
+                                    ) : 'Transacción'}
                                   </span>
                                   {resaltadoCanal && (c.mensajes_sin_leer ?? 0) > 0 && (
-                                    <span className="min-w-[16px] h-4 px-1 bg-red-500 text-white text-[9px] font-semibold rounded-full flex items-center justify-center">
+                                    <span className="min-w-[18px] h-[18px] px-1 bg-red-500 text-white text-xs font-semibold rounded-full flex items-center justify-center">
                                       {c.mensajes_sin_leer}
                                     </span>
                                   )}
@@ -804,6 +1025,136 @@ export default function MensajeriaPage() {
               </Card>
             </div>
           )}
+
+          {/* Modal: acuerdo digital para firmar antes de pagar */}
+          {modalAcuerdoAbierto && contratoAcuerdo && selectedCanal && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Acuerdo digital"
+            >
+              <Card className="w-full max-w-lg max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="text-lg font-semibold text-white">Acuerdo digital</h2>
+                    <p className="text-xs text-slate-400">
+                      Revisá las condiciones y firmá para habilitar el pago.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setModalAcuerdoAbierto(false)}
+                    className="text-slate-400 hover:text-white"
+                    aria-label="Cerrar acuerdo"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2">
+                      <p className="text-slate-500">Proveedor</p>
+                      <p className="text-white font-semibold truncate">
+                        {(() => {
+                          const p = otroParticipante(selectedCanal);
+                          return p ? [p.nombre, p.apellido].filter(Boolean).join(' ') || 'Proveedor' : 'Proveedor';
+                        })()}
+                      </p>
+                    </div>
+                    <div className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2">
+                      <p className="text-slate-500">Servicio</p>
+                      <p className="text-white font-semibold truncate">
+                        {contratoAcuerdo.transaccion?.servicio?.nombre ||
+                          selectedCanal.servicio?.nombre ||
+                          'Servicio acordado'}
+                      </p>
+                    </div>
+                    <div className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2">
+                      <p className="text-slate-500">Monto</p>
+                      <p className="text-white font-semibold">{textoMonto(selectedCanal)}</p>
+                    </div>
+                    <div className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2">
+                      <p className="text-slate-500">Estado</p>
+                      <p className={`font-semibold ${acuerdoFirmado ? 'text-green-400' : 'text-amber-400'}`}>
+                        {acuerdoFirmado ? 'Firmado' : 'Pendiente de firma'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="border border-slate-700 rounded-lg p-3 space-y-1.5">
+                    <p className={`text-xs flex items-center gap-2 ${firmaClienteAcuerdo ? 'text-green-400' : 'text-slate-400'}`}>
+                      {firmaClienteAcuerdo ? <Check className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                      Firma del cliente: {firmaClienteAcuerdo ? 'registrada' : 'pendiente'}
+                    </p>
+                    <p className={`text-xs flex items-center gap-2 ${firmaProveedorAcuerdo ? 'text-green-400' : 'text-slate-400'}`}>
+                      {firmaProveedorAcuerdo ? <Check className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                      Firma del proveedor: {firmaProveedorAcuerdo ? 'registrada' : 'pendiente'}
+                    </p>
+                  </div>
+
+                  <p className="text-xs text-slate-500">
+                    Al firmar se registra evidencia electrónica (hash SHA-256 del documento, fecha, IP
+                    y usuario). El pago queda retenido en custodia hasta que confirmes la conformidad.
+                  </p>
+
+                  <div className="flex flex-col gap-2">
+                    <button
+                      onClick={verPdfAcuerdo}
+                      disabled={abriendoPdf}
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 border border-slate-600 hover:border-slate-400 disabled:opacity-50 text-slate-200 text-sm font-semibold rounded-lg transition-colors"
+                    >
+                      {abriendoPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+                      Ver PDF del acuerdo
+                    </button>
+
+                    {acuerdoFirmado ? (
+                      <button
+                        onClick={() => router.push(`/checkout?id_transaccion=${selectedCanal.id_transaccion}`)}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
+                      >
+                        <Wallet className="w-4 h-4" />
+                        Pagar
+                      </button>
+                    ) : yaFirmeAcuerdo ? (
+                      <div className="text-center text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+                        Firmaste el acuerdo. Esperando la firma del proveedor para habilitar el pago.
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmandoFirma(true)}
+                        disabled={firmandoAcuerdo}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 disabled:opacity-50 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(245,158,11,0.35)] transition-all"
+                      >
+                        {firmandoAcuerdo ? <Loader2 className="w-4 h-4 animate-spin" /> : <PenLine className="w-4 h-4" />}
+                        Firmar acuerdo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </Card>
+            </div>
+          )}
+
+          <ConfirmDialog
+            open={confirmandoFirma}
+            titulo="Confirmar firma del acuerdo"
+            mensaje="Al confirmar se registrará tu firma electrónica con evidencia (hash del documento, fecha, IP y usuario). El pago se habilitará cuando ambas partes hayan firmado."
+            confirmLabel="Confirmar firma"
+            loading={firmandoAcuerdo}
+            onConfirm={() => { void firmarAcuerdo(); }}
+            onCancel={() => setConfirmandoFirma(false)}
+          />
+
+          <ConfirmDialog
+            open={confirmandoEnvioPresupuesto}
+            titulo="Firmar y enviar presupuesto"
+            mensaje={`El monto supera $${topeServicioExpress.toLocaleString('es-AR')}. Al confirmar se registrará tu firma electrónica sobre el presupuesto (hash SHA-256, fecha, IP y usuario). El cliente podrá cerrar el acuerdo con su firma y pagar sin esperar otra intervención tuya.`}
+            confirmLabel="Firmar y enviar"
+            loading={enviandoPresupuesto}
+            onConfirm={() => { void enviarPresupuesto(); }}
+            onCancel={() => setConfirmandoEnvioPresupuesto(false)}
+          />
         </div>
 
         {/* Chat */}
@@ -816,23 +1167,23 @@ export default function MensajeriaPage() {
           ) : (
             <div className="flex flex-col h-full">
               {/* Header del canal */}
-              <Card className="flex-shrink-0">
-                <div className="flex items-center justify-between p-2.5 border-b border-slate-700">
+              <Card className="flex-shrink-0 p-2 sm:p-2.5">
+                <div className="flex items-center justify-between p-1 sm:p-1.5 border-b border-slate-700">
                   <div className="flex items-center gap-3">
                     <ArrowLeft className="w-4 h-4 text-slate-400 hover:text-white cursor-pointer" onClick={() => setSelectedCanal(null)} />
                     <div className="w-10 h-10 bg-slate-700 rounded-full flex items-center justify-center flex-shrink-0">
                       <User className="w-5 h-5 text-slate-300" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-white truncate">
+                      <h3 className="text-base font-semibold text-white truncate">
                         {otroParticipante(selectedCanal) ? [otroParticipante(selectedCanal)!.nombre, otroParticipante(selectedCanal)!.apellido].filter(Boolean).join(' ') : 'Usuario'}
                       </h3>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-sm text-slate-500">
                         {selectedCanal.tipo_canal === 'consulta' ? 'Consulta de presupuesto' : 'Transacción'} ·
                         {selectedCanal.estado}
                       </p>
                       {selectedCanal.servicio?.nombre && (
-                        <p className="text-[11px] text-slate-400 truncate">
+                        <p className="text-xs text-slate-400 truncate">
                           Servicio:{' '}
                           <span className="text-cyan-300 font-semibold">
                             {selectedCanal.servicio.nombre}
@@ -881,8 +1232,8 @@ export default function MensajeriaPage() {
                                 ? 'bg-slate-800 text-slate-200'
                                 : 'bg-emerald-900/50 text-emerald-50 border border-emerald-500/60 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
                           }`}>
-                            <p className="text-sm whitespace-pre-wrap break-words">{m.contenido}</p>
-                            <p className="text-[10px] mt-1 text-right flex items-center justify-end gap-1">
+                            <p className="text-[15px] whitespace-pre-wrap break-words">{m.contenido}</p>
+                            <p className="text-xs mt-1 text-right flex items-center justify-end gap-1">
                               <span className={esYo ? 'text-cyan-100/80' : 'text-slate-400'}>
                                 {new Date(m.fecha_envio).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
                               </span>
@@ -913,7 +1264,7 @@ export default function MensajeriaPage() {
                     value={nuevoMensaje}
                     onChange={(e) => setNuevoMensaje(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && enviarMensaje()}
-                    className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-white focus:outline-none focus:border-cyan-500"
+                    className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-base text-white focus:outline-none focus:border-cyan-500"
                     disabled={enviando}
                   />
                   <button
@@ -933,17 +1284,17 @@ export default function MensajeriaPage() {
 
         {/* Panel derecho: presupuestos */}
         <div className="lg:col-span-3">
-          <Card className="h-[calc(100vh-150px)] min-h-[520px] flex flex-col">
-            <div className="p-2.5 border-b border-slate-700 flex items-center justify-between">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Presupuestos</h2>
+          <Card className="h-[calc(100vh-150px)] min-h-[520px] flex flex-col p-2 sm:p-2.5">
+            <div className="p-1 sm:p-1.5 border-b border-slate-700 flex items-center justify-between">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Presupuestos</h2>
               <Link
                 href="/mensajeria/tickets"
-                className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 hover:text-white border border-cyan-500/40 rounded px-2 py-0.5"
+                className="text-xs font-bold uppercase tracking-wider text-cyan-300 hover:text-white border border-cyan-500/40 rounded px-2 py-0.5"
               >
                 Tickets
               </Link>
             </div>
-            <div className="flex-1 overflow-y-auto p-2 space-y-2">
+            <div className="flex-1 overflow-y-auto p-1.5 space-y-2">
 
                   {selectedCanal && selectedCanal.tipo_canal === 'consulta' && (esProveedorDelCanal ? (
                     selectedCanal.presupuesto_enviado_en && !selectedCanal.presupuesto_ajuste ? (
@@ -951,7 +1302,7 @@ export default function MensajeriaPage() {
                       <div>
                         <div className="flex items-center justify-between mb-2">
                           <h3 className="text-sm font-semibold text-white">Presupuesto enviado</h3>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-slate-700 text-slate-300">
+                          <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-slate-700 text-slate-300">
                             <Lock className="w-3 h-3" />
                             Bloqueado
                           </span>
@@ -974,6 +1325,21 @@ export default function MensajeriaPage() {
                             </span>
                           )}
                         </p>
+                        {contratoAcuerdo && contratoAcuerdo.estado !== 'firmado' && (
+                          firmaProveedorAcuerdo ? (
+                            <p className="mt-3 text-xs text-slate-400">
+                              Ya firmaste el contrato. Falta la firma del cliente para habilitar el pago.
+                            </p>
+                          ) : (
+                            <Link
+                              href={`/dashboard/contratos/${contratoAcuerdo.id_contrato}`}
+                              className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(245,158,11,0.35)] transition-all"
+                            >
+                              <PenLine className="w-4 h-4" />
+                              Firmar contrato
+                            </Link>
+                          )
+                        )}
                         {presupuestos.length > 0 && (
                           <div className="mt-3 pt-3 border-t border-slate-700">
                             <h4 className="text-xs font-semibold text-slate-300 mb-2">
@@ -988,12 +1354,12 @@ export default function MensajeriaPage() {
                                   <div className="min-w-0">
                                     <p className="text-sm font-bold text-white">{textoMontoPresupuesto(p)}</p>
                                     {(p.unidad || p.descripcion) && (
-                                      <p className="text-[11px] text-slate-400 truncate">
+                                      <p className="text-xs text-slate-400 truncate">
                                         {etiquetaUnidad(p.unidad)}
                                         {p.descripcion ? `${p.unidad ? ' · ' : ''}${p.descripcion}` : ''}
                                       </p>
                                     )}
-                                    <p className="text-[10px] text-slate-600">
+                                    <p className="text-xs text-slate-600">
                                       {new Date(p.enviado_en).toLocaleString('es-AR', {
                                         day: '2-digit',
                                         month: '2-digit',
@@ -1003,12 +1369,12 @@ export default function MensajeriaPage() {
                                     </p>
                                   </div>
                                   {p.aceptado_en ? (
-                                    <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-green-500/15 text-green-400 border border-green-500/30">
+                                    <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-green-500/15 text-green-400 border border-green-500/30">
                                       <Check className="w-3 h-3" />
                                       Aceptado
                                     </span>
                                   ) : (
-                                    <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                                    <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
                                       <Clock className="w-3 h-3" />
                                       Pendiente
                                     </span>
@@ -1024,7 +1390,7 @@ export default function MensajeriaPage() {
                       <div>
                         {selectedCanal.presupuesto_enviado_en && selectedCanal.presupuesto_ajuste && (
                           <div className="mb-2 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
-                            <p className="text-[11px] text-amber-400">
+                            <p className="text-xs text-amber-400">
                               El cliente pidió ajustar el presupuesto. Cargá el nuevo valor.
                             </p>
                           </div>
@@ -1077,41 +1443,164 @@ export default function MensajeriaPage() {
                               />
                             </div>
                           </div>
+                          {presupuestoSuperaTope && (
+                            <button
+                              onClick={verPdfPrevisualizacion}
+                              disabled={abriendoPdfPreview || !montoPresupuesto}
+                              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 border border-slate-600 hover:border-slate-400 disabled:opacity-50 text-slate-200 text-sm font-semibold rounded-lg transition-colors"
+                            >
+                              {abriendoPdfPreview ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <FileText className="w-4 h-4" />
+                              )}
+                              Ver PDF del acuerdo
+                            </button>
+                          )}
                           <button
-                            onClick={enviarPresupuesto}
+                            onClick={() => {
+                              if (presupuestoSuperaTope) {
+                                setConfirmandoEnvioPresupuesto(true);
+                                return;
+                              }
+                              void enviarPresupuesto();
+                            }}
                             disabled={enviandoPresupuesto || !montoPresupuesto}
                             className="w-full px-4 py-2 bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
                           >
                             {enviandoPresupuesto ? (
                               <Loader2 className="w-4 h-4 mr-2 animate-spin inline" />
+                            ) : presupuestoSuperaTope ? (
+                              <PenLine className="w-4 h-4 mr-2 inline" />
                             ) : (
                               <DollarSign className="w-4 h-4 mr-2 inline" />
                             )}
-                            {enviandoPresupuesto ? 'Enviando...' : 'Enviar presupuesto'}
+                            {enviandoPresupuesto
+                              ? 'Enviando...'
+                              : presupuestoSuperaTope
+                                ? 'Firmar y Enviar'
+                                : 'Enviar presupuesto'}
                           </button>
+                          {presupuestoSuperaTope && (
+                            <p className="text-xs text-amber-400/90 text-center">
+                              Supera ${topeServicioExpress.toLocaleString('es-AR')}: al enviar se
+                              registra tu firma digital y el cliente cierra el acuerdo con la suya.
+                            </p>
+                          )}
                         </div>
                       </div>
                     )
                   ) : (selectedCanal.presupuesto_enviado_en || selectedCanal.presupuesto_monto) ? (
                     selectedCanal.id_transaccion ? (
-                      /* ---- Cliente: ya pagó ---- */
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-green-500/15 border border-green-500/40 flex items-center justify-center flex-shrink-0">
-                          <Check className="w-5 h-5 text-green-400" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold text-green-400">Presupuesto pagado</p>
-                          <p className="text-xs text-slate-400">
-                            Se generó la transacción. Podés seguir su estado desde tu dashboard.
-                          </p>
-                        </div>
+                      /* ---- Cliente: transacción creada (falta firmar y/o pagar) ---- */
+                      <div className="space-y-3">
+                        {pagoRealizado ? (
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-green-500/15 border border-green-500/40 flex items-center justify-center flex-shrink-0">
+                              <Check className="w-5 h-5 text-green-400" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-green-400">Presupuesto pagado</p>
+                              <p className="text-xs text-slate-400">
+                                El pago quedó en custodia. Podés seguir su estado desde tu dashboard.
+                              </p>
+                            </div>
+                          </div>
+                        ) : montoTransaccion > topeServicioExpress ? (
+                          /* ---- Cliente: acuerdo digital (supera el tope Express) ---- */
+                          <div>
+                            <div className="flex items-center justify-between mb-2">
+                              <h3 className="text-sm font-semibold text-white">Acuerdo digital</h3>
+                              <span
+                                className={`inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider px-2 py-1 rounded-full border ${
+                                  acuerdoFirmado
+                                    ? 'bg-green-500/15 text-green-400 border-green-500/30'
+                                    : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                                }`}
+                              >
+                                {acuerdoFirmado ? <Check className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                                {acuerdoFirmado ? 'Firmado' : 'Pendiente de firma'}
+                              </span>
+                            </div>
+                            <p className="text-2xl font-extrabold text-white">{textoMonto(selectedCanal)}</p>
+                            <p className="text-xs text-slate-400 mt-1">
+                              El pago de servicios que superan ${topeServicioExpress.toLocaleString('es-AR')} requiere
+                              un contrato firmado por ambas partes.
+                            </p>
+
+                            <div className="mt-3 space-y-1.5 border border-slate-700 rounded-lg p-3">
+                              <p className={`text-xs flex items-center gap-2 ${firmaClienteAcuerdo ? 'text-green-400' : 'text-slate-400'}`}>
+                                {firmaClienteAcuerdo ? <Check className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                                Firma del cliente: {firmaClienteAcuerdo ? 'registrada' : 'pendiente'}
+                              </p>
+                              <p className={`text-xs flex items-center gap-2 ${firmaProveedorAcuerdo ? 'text-green-400' : 'text-slate-400'}`}>
+                                {firmaProveedorAcuerdo ? <Check className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                                Firma del proveedor: {firmaProveedorAcuerdo ? 'registrada' : 'pendiente'}
+                              </p>
+                            </div>
+
+                            {acuerdoFirmado ? (
+                              <button
+                                onClick={() => router.push(`/checkout?id_transaccion=${selectedCanal.id_transaccion}`)}
+                                className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
+                              >
+                                <Wallet className="w-4 h-4" />
+                                Pagar
+                              </button>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => {
+                                    if (contratoAcuerdo) setModalAcuerdoAbierto(true);
+                                    else void iniciarFirmaYPago();
+                                  }}
+                                  disabled={pagando || cargandoContrato}
+                                  className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 disabled:opacity-50 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(245,158,11,0.35)] transition-all"
+                                >
+                                  {(pagando || cargandoContrato) ? <Loader2 className="w-4 h-4 animate-spin" /> : <PenLine className="w-4 h-4" />}
+                                  {contratoAcuerdo ? 'Revisar y firmar' : 'Generar acuerdo'}
+                                </button>
+                                {yaFirmeAcuerdo && (
+                                  <p className="text-xs text-amber-400 mt-2 text-center">
+                                    Firmaste el acuerdo. Esperando la firma del proveedor para habilitar el pago.
+                                  </p>
+                                )}
+                              </>
+                            )}
+
+                          </div>
+                        ) : (
+                          /* ---- Cliente: Servicio Rápido aceptado ---- */
+                          <div>
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-full bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center flex-shrink-0">
+                                <Wallet className="w-5 h-5 text-cyan-400" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-semibold text-cyan-300">Presupuesto aceptado</p>
+                                <p className="text-xs text-slate-400">
+                                  La transacción quedó creada. Completá el pago para iniciar el servicio.
+                                </p>
+                              </div>
+                            </div>
+                            <p className="text-2xl font-extrabold text-white mt-3">{textoMonto(selectedCanal)}</p>
+                            <button
+                              onClick={() => pagarPresupuesto()}
+                              disabled={pagando}
+                              className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
+                            >
+                              {pagando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />}
+                              {pagando ? 'Generando pago...' : 'Ir a pagar'}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ) : (
                       /* ---- Cliente: ver presupuesto y pagar ---- */
                       <div>
                         <div className="flex items-center justify-between mb-2">
                           <h3 className="text-sm font-semibold text-white">Presupuesto del proveedor</h3>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                          <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                             <BadgeCheck className="w-3 h-3" />
                             Recibido
                           </span>
@@ -1129,13 +1618,26 @@ export default function MensajeriaPage() {
                                 </p>
                               )}
                               <button
-                                onClick={() => pagarPresupuesto()}
+                                onClick={() => procesarPagoPresupuesto()}
                                 disabled={pagando}
-                                className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
+                                className={`mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 disabled:opacity-50 text-white text-sm font-bold rounded-lg transition-all ${
+                                  Number(selectedCanal.presupuesto_monto ?? 0) > topeServicioExpress
+                                    ? 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-[0_0_16px_rgba(245,158,11,0.35)]'
+                                    : 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 shadow-[0_0_16px_rgba(34,211,238,0.35)]'
+                                }`}
                               >
-                                {pagando && pagandoId == null ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />}
-                                {pagando && pagandoId == null ? 'Generando pago...' : 'Pagar'}
+                                {pagando && pagandoId == null ? <Loader2 className="w-4 h-4 animate-spin" /> : Number(selectedCanal.presupuesto_monto ?? 0) > topeServicioExpress ? <PenLine className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
+                                {pagando && pagandoId == null
+                                  ? 'Generando...'
+                                  : Number(selectedCanal.presupuesto_monto ?? 0) > topeServicioExpress
+                                    ? 'Firmar y Pagar'
+                                    : 'Pagar'}
                               </button>
+                              {Number(selectedCanal.presupuesto_monto ?? 0) > topeServicioExpress && (
+                                <p className="text-xs text-amber-400/90 mt-1 text-center">
+                                  Requiere firmar el contrato digital antes de pagar.
+                                </p>
+                              )}
                             </div>
                           ) : (
                             presupuestos
@@ -1144,7 +1646,7 @@ export default function MensajeriaPage() {
                                 <div key={p.id_presupuesto} className="border border-slate-700 rounded-lg p-3">
                                   <div className="flex items-center justify-between gap-2">
                                     <p className="text-2xl font-extrabold text-white">{textoMontoPresupuesto(p)}</p>
-                                    <span className="text-[10px] text-slate-500">
+                                    <span className="text-xs text-slate-500">
                                       {new Date(p.enviado_en).toLocaleString('es-AR', {
                                         day: '2-digit',
                                         month: '2-digit',
@@ -1160,18 +1662,31 @@ export default function MensajeriaPage() {
                                     </p>
                                   )}
                                   <button
-                                    onClick={() => pagarPresupuesto(p.id_presupuesto)}
+                                    onClick={() => procesarPagoPresupuesto(p.id_presupuesto, Number(p.monto))}
                                     disabled={pagando}
-                                    className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
+                                    className={`mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 disabled:opacity-50 text-white text-sm font-bold rounded-lg transition-all ${
+                                      Number(p.monto) > topeServicioExpress
+                                        ? 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-[0_0_16px_rgba(245,158,11,0.35)]'
+                                        : 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 shadow-[0_0_16px_rgba(34,211,238,0.35)]'
+                                    }`}
                                   >
-                                    {pagando && pagandoId === p.id_presupuesto ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />}
-                                    {pagando && pagandoId === p.id_presupuesto ? 'Generando pago...' : 'Pagar'}
+                                    {pagando && pagandoId === p.id_presupuesto ? <Loader2 className="w-4 h-4 animate-spin" /> : Number(p.monto) > topeServicioExpress ? <PenLine className="w-4 h-4" /> : <Wallet className="w-4 h-4" />}
+                                    {pagando && pagandoId === p.id_presupuesto
+                                      ? 'Generando...'
+                                      : Number(p.monto) > topeServicioExpress
+                                        ? 'Firmar y Pagar'
+                                        : 'Pagar'}
                                   </button>
+                                  {Number(p.monto) > topeServicioExpress && (
+                                    <p className="text-xs text-amber-400/90 mt-1 text-center">
+                                      Requiere firmar el contrato digital antes de pagar.
+                                    </p>
+                                  )}
                                 </div>
                               ))
                           )}
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-2 text-center">
+                        <p className="text-xs text-slate-500 mt-2 text-center">
                           El pago se retiene en custodia hasta que confirmes la conformidad.
                         </p>
                         {!selectedCanal.id_transaccion && (
@@ -1200,6 +1715,30 @@ export default function MensajeriaPage() {
                       </div>
                     </div>
                   ))}
+
+                  {contratoAcuerdo && (
+                    <div className="grid grid-cols-2 gap-2 border-t border-slate-700 pt-3">
+                      <Link
+                        href={`/dashboard/contratos/${contratoAcuerdo.id_contrato}`}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-600 hover:border-slate-400 text-slate-200 text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        Ver detalle
+                      </Link>
+                      <button
+                        onClick={verPdfEstado}
+                        disabled={abriendoPdf}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-slate-600 hover:border-slate-400 disabled:opacity-50 text-slate-200 text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        {abriendoPdf ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <FileText className="w-3.5 h-3.5" />
+                        )}
+                        Ver PDF {acuerdoFirmado ? 'Firmado' : 'Borrador'}
+                      </button>
+                    </div>
+                  )}
                 
             </div>
           </Card>

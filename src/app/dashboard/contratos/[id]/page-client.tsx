@@ -9,7 +9,7 @@ import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useAuthStore } from '@/store/auth';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatDateTime } from '@/lib/utils';
 import {
   FileText,
   Download,
@@ -19,6 +19,7 @@ import {
   ArrowLeft,
   MessageSquare,
   Send,
+  Loader2,
 } from 'lucide-react';
 import type { Contrato, FirmaDigital } from '@/types';
 
@@ -58,6 +59,8 @@ export default function ContratoDetallePage() {
   const [cargando, setCargando] = useState(true);
   const [dialogoAbierto, setDialogoAbierto] = useState(false);
   const [firmando, setFirmando] = useState(false);
+  const [abriendoPdf, setAbriendoPdf] = useState(false);
+  const [descargandoPdf, setDescargandoPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [firmaRegistrada, setFirmaRegistrada] = useState<FirmaDigital | null>(null);
   const [canalId, setCanalId] = useState<number | null>(null);
@@ -112,7 +115,10 @@ export default function ContratoDetallePage() {
         );
         if (!activo) return;
 
-        setMensajes(extractData<MensajeContrato[]>(mensajesRes) ?? []);
+        const data = extractData<
+          { data?: MensajeContrato[] } | MensajeContrato[] | null
+        >(mensajesRes);
+        setMensajes(Array.isArray(data) ? data : (data?.data ?? []));
       } catch (e) {
         if (activo) {
           setErrorMensajes(
@@ -178,8 +184,47 @@ export default function ContratoDetallePage() {
     }
   };
 
-  const abrirPdf = (url: string) => {
-    window.open(url, '_blank', 'noopener,noreferrer');
+  const verPdfAcuerdo = async () => {
+    if (!contratoId || abriendoPdf) return;
+    setAbriendoPdf(true);
+    setError(null);
+    try {
+      const res = await api.get(`/contratos/${contratoId}/pdf-borrador`, {
+        responseType: 'blob',
+      });
+      if (typeof URL.createObjectURL !== 'function') return;
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      setError(mensajeDeError(e, 'No se pudo abrir el PDF del acuerdo.'));
+    } finally {
+      setAbriendoPdf(false);
+    }
+  };
+
+  const descargarPdf = async (tipo: 'borrador' | 'firmado') => {
+    if (!contratoId || descargandoPdf) return;
+    setDescargandoPdf(true);
+    setError(null);
+    try {
+      const res = await api.get(`/contratos/${contratoId}/pdf-${tipo}`, {
+        responseType: 'blob',
+      });
+      if (typeof URL.createObjectURL !== 'function') return;
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `contrato-${tipo}-${contratoId}.pdf`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      setError(mensajeDeError(e, 'No se pudo descargar el PDF del acuerdo.'));
+    } finally {
+      setDescargandoPdf(false);
+    }
   };
 
   if (cargando) {
@@ -250,7 +295,7 @@ export default function ContratoDetallePage() {
           </p>
           {firmaRegistrada.fecha_firma && (
             <p className="text-xs text-slate-400">
-              Fecha: {formatDate(firmaRegistrada.fecha_firma)}
+              Fecha: {formatDateTime(firmaRegistrada.fecha_firma)}
               {firmaRegistrada.ip_firma ? ` | IP: ${firmaRegistrada.ip_firma}` : ''}
             </p>
           )}
@@ -284,12 +329,12 @@ export default function ContratoDetallePage() {
             </p>
             {contrato.fecha_firma_cliente && (
               <p className="text-green-400">
-                Firmado por cliente el {formatDate(contrato.fecha_firma_cliente)}
+                Firmado por cliente el {formatDateTime(contrato.fecha_firma_cliente)}
               </p>
             )}
             {contrato.fecha_firma_proveedor && (
               <p className="text-green-400">
-                Firmado por proveedor el {formatDate(contrato.fecha_firma_proveedor)}
+                Firmado por proveedor el {formatDateTime(contrato.fecha_firma_proveedor)}
               </p>
             )}
           </div>
@@ -304,14 +349,43 @@ export default function ContratoDetallePage() {
           )}
 
           <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-700/50">
-            {(contrato.url_pdf_firmado || contrato.url_pdf_borrador) && (
+            {contrato.estado !== 'firmado' && (
+              <Button variant="outline" size="sm" onClick={verPdfAcuerdo} disabled={abriendoPdf}>
+                {abriendoPdf ? (
+                  <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                ) : (
+                  <FileText className="w-4 h-4 mr-1" />
+                )}
+                Ver PDF del acuerdo
+              </Button>
+            )}
+            {contrato.estado !== 'firmado' ? (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => abrirPdf(contrato.url_pdf_firmado || contrato.url_pdf_borrador!)}
+                onClick={() => descargarPdf('borrador')}
+                disabled={descargandoPdf}
               >
-                <Download className="w-4 h-4 mr-1" />
-                {contrato.url_pdf_firmado ? 'Descargar PDF firmado' : 'Descargar PDF borrador'}
+                {descargandoPdf ? (
+                  <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4 mr-1" />
+                )}
+                Descargar PDF borrador
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => descargarPdf('firmado')}
+                disabled={descargandoPdf}
+              >
+                {descargandoPdf ? (
+                  <Loader2 className="w-4 h-4 mr-1 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4 mr-1" />
+                )}
+                Descargar PDF firmado
               </Button>
             )}
             {puedeFirmar && (

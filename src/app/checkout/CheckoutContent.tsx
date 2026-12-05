@@ -236,8 +236,9 @@ export function CheckoutContent() {
   if (!transaccion) return null;
 
   const comision = transaccion.comision_monto || (transaccion.monto_acordado * transaccion.comision_porcentaje / 100);
-  // El cliente paga el monto acordado; la comisión se deduce del pago al proveedor
+  // El cliente paga el monto acordado; la retención se deduce del pago al proveedor
   const total = transaccion.monto_acordado;
+  const netoProveedor = Math.max(total - comision, 0);
 
   return (
     <main className="flex-1">
@@ -497,9 +498,13 @@ export function CheckoutContent() {
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-400">
-                    Comisión plataforma ({transaccion.comision_porcentaje ?? 8}%)
+                    Retención plataforma ({transaccion.comision_porcentaje ?? 8}%)
                   </span>
                   <span className="text-white">{formatCurrency(comision)}</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-slate-400">Neto para el proveedor</span>
+                  <span className="text-white">{formatCurrency(netoProveedor)}</span>
                 </div>
                 <hr className="border-slate-700" />
                 <div className="flex justify-between text-lg font-bold">
@@ -507,7 +512,7 @@ export function CheckoutContent() {
                   <span className="text-cyan-400">{formatCurrency(total)}</span>
                 </div>
                 <p className="text-xs text-slate-500 text-center">
-                  La comisión se deduce del pago al proveedor: no se suma a tu total. El
+                  La retención se deduce del pago al proveedor: no se suma a tu total. El
                   pago queda en custodia hasta que confirmes la conformidad del servicio.
                 </p>
               </div>
