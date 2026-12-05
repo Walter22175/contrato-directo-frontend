@@ -565,13 +565,15 @@ export default function MensajeriaPage() {
     await iniciarFirmaYPago(idPresupuesto);
   };
 
-  /** Abre el PDF del acuerdo en una pestaña nueva (blob autenticado). */
-  const abrirPdfAcuerdo = async (tipo: 'borrador' | 'firmado') => {
-    if (!contratoAcuerdo) return;
+  /** Abre un PDF del contrato regenerado por la API (blob autenticado). */
+  const abrirPdfContrato = async (
+    idContrato: string,
+    tipo: 'borrador' | 'firmado',
+  ) => {
     setAbriendoPdf(true);
     setError(null);
     try {
-      const res = await api.get(`/contratos/${contratoAcuerdo.id_contrato}/pdf-${tipo}`, {
+      const res = await api.get(`/contratos/${idContrato}/pdf-${tipo}`, {
         responseType: 'blob',
       });
       if (typeof URL.createObjectURL !== 'function') return;
@@ -583,6 +585,11 @@ export default function MensajeriaPage() {
     } finally {
       setAbriendoPdf(false);
     }
+  };
+
+  const abrirPdfAcuerdo = (tipo: 'borrador' | 'firmado') => {
+    if (!contratoAcuerdo) return;
+    void abrirPdfContrato(contratoAcuerdo.id_contrato, tipo);
   };
 
   const verPdfAcuerdo = () => abrirPdfAcuerdo('borrador');

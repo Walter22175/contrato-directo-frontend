@@ -842,6 +842,8 @@ export interface MetricasMercadoPago {
 export interface CanalComunicacion {
   id_canal: number;
   id_transaccion: string | null;
+  id_contrato?: string | null;
+  estado_contrato?: string | null;
   id_cliente: string;
   id_proveedor: string;
   tipo_canal: 'transaccion' | 'consulta';
