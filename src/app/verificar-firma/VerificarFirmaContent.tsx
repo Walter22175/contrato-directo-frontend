@@ -33,6 +33,8 @@ interface ResultadoVerificacionHash {
   hash_consultado: string;
   id_contrato?: string;
   tipo_contrato?: string;
+  nombre_servicio?: string | null;
+  categoria_servicio?: string | null;
   estado?: string;
   fecha_generacion?: string;
   fecha_firma_cliente?: string | null;
@@ -43,6 +45,9 @@ interface ResultadoVerificacionHash {
   url_pdf_firmado?: string | null;
   verificado_en: string;
 }
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
 
 const estadoContratoLabels: Record<string, string> = {
   borrador: 'Borrador (pendiente de firma)',
@@ -136,6 +141,14 @@ export default function VerificarFirmaContent() {
     await ejecutarVerificacion(hashLimpio);
   };
 
+  const urlDescargaFirmada =
+    resultado?.encontrado && resultado.estado === 'firmado' && resultado.id_contrato
+      ? resultado.url_pdf_firmado ||
+        `${API_URL}/contratos/verificar/${resultado.id_contrato}/pdf?hash=${encodeURIComponent(
+          resultado.hash_consultado,
+        )}`
+      : null;
+
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4 py-16">
       <div className="w-full max-w-lg">
@@ -220,8 +233,15 @@ export default function VerificarFirmaContent() {
                 </dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-slate-400">Tipo</dt>
-                <dd className="text-white capitalize text-right">{resultado.tipo_contrato}</dd>
+                <dt className="text-slate-400">Tipo de servicio</dt>
+                <dd className="text-white text-right">
+                  {resultado.nombre_servicio || resultado.tipo_contrato}
+                  {resultado.categoria_servicio ? (
+                    <span className="block text-xs text-slate-400">
+                      {resultado.categoria_servicio}
+                    </span>
+                  ) : null}
+                </dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-slate-400">Generado</dt>
@@ -278,9 +298,9 @@ export default function VerificarFirmaContent() {
             )}
 
             <div className="flex flex-col gap-2 pt-4 border-t border-slate-800">
-              {resultado.url_pdf_firmado && (
+              {urlDescargaFirmada && (
                 <a
-                  href={resultado.url_pdf_firmado}
+                  href={urlDescargaFirmada}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg text-sm font-medium transition-colors"

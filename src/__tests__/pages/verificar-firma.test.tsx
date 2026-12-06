@@ -15,6 +15,8 @@ const resultadoEncontrado = {
   hash_consultado: HASH,
   id_contrato: 'uuid-contrato-1',
   tipo_contrato: 'servicio',
+  nombre_servicio: 'Adiestramiento',
+  categoria_servicio: 'Mascotas',
   estado: 'firmado',
   fecha_generacion: '2026-10-01T00:00:00Z',
   fecha_firma_cliente: '2026-10-25T00:00:00Z',
@@ -90,6 +92,9 @@ describe('VerificarFirmaContent', () => {
 
     expect(await screen.findByText('Contrato Válido')).toBeInTheDocument();
     expect(screen.getByText('uuid-contrato-1')).toBeInTheDocument();
+    // Tipo de servicio contratado
+    expect(screen.getByText('Adiestramiento')).toBeInTheDocument();
+    expect(screen.getByText('Mascotas')).toBeInTheDocument();
     // Evidencia del firmante
     expect(screen.getByText('Juan Perez')).toBeInTheDocument();
     expect(screen.getByText('juan@example.com')).toBeInTheDocument();
@@ -99,6 +104,27 @@ describe('VerificarFirmaContent', () => {
     expect(screen.getByText('Descargar PDF firmado')).toBeInTheDocument();
     // Usuario autenticado (mock del setup): ve "Ver contrato"
     expect(screen.getByText('Ver contrato')).toBeInTheDocument();
+  });
+
+  it('ofrece descargar el PDF regenerado aunque no haya URL almacenada', async () => {
+    (getPublic as jest.Mock).mockResolvedValue({
+      ...resultadoEncontrado,
+      url_pdf_firmado: null,
+    });
+
+    const { container } = await act(async () => render(<VerificarFirmaContent />));
+
+    await act(async () => {
+      submitHash(HASH, container);
+    });
+
+    const enlace = await screen.findByRole('link', {
+      name: /Descargar PDF firmado/i,
+    });
+    expect(enlace).toHaveAttribute(
+      'href',
+      `http://localhost:3001/api/v1/contratos/verificar/uuid-contrato-1/pdf?hash=${HASH}`,
+    );
   });
 
   it('muestra estado no encontrado cuando el hash no existe', async () => {

@@ -43,6 +43,22 @@ describe('ContratoDetallePage', () => {
     expect(screen.getByText('abc123hashsha256')).toBeInTheDocument();
   });
 
+  it('muestra el nombre del servicio contratado en el detalle', async () => {
+    mockGetContrato({
+      ...contratoPendiente,
+      transaccion: {
+        servicio: { nombre: 'Adiestramiento' },
+      },
+    });
+
+    await act(async () => {
+      render(<ContratoDetallePage />);
+    });
+
+    expect(await screen.findByText(/Tipo de servicio:/)).toBeInTheDocument();
+    expect(screen.getByText('Adiestramiento')).toBeInTheDocument();
+  });
+
   it('ofrece firmar electrónicamente con modal de confirmación', async () => {
     mockGetContrato(contratoPendiente);
 

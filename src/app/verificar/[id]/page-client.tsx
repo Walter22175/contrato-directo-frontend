@@ -5,20 +5,26 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ApiError } from '@walter22175/api-client';
 import { getPublic } from '@/lib/sdk-public';
-import { ShieldCheck, ShieldAlert, ShieldQuestion, Loader2 } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, ShieldQuestion, Loader2, Download } from 'lucide-react';
 
 interface ResultadoVerificacion {
   id_contrato: string;
   tipo_contrato: string;
+  nombre_servicio?: string | null;
+  categoria_servicio?: string | null;
   estado: string;
   fecha_generacion: string;
   fecha_firma_cliente: string | null;
   fecha_firma_proveedor: string | null;
   hash_documento: string | null;
+  url_pdf_firmado?: string | null;
   firmas_registradas: number;
   autentico: boolean;
   verificado_en: string;
 }
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api/v1';
 
 const estadoLabels: Record<string, string> = {
   borrador: 'Borrador (pendiente de firma)',
@@ -56,6 +62,16 @@ export default function VerificarContratoPage() {
       })
       .finally(() => setCargando(false));
   }, [id]);
+
+  const urlDescargaFirmada =
+    resultado?.estado === 'firmado'
+      ? resultado.url_pdf_firmado ||
+        (resultado.id_contrato && resultado.hash_documento
+          ? `${API_URL}/contratos/verificar/${resultado.id_contrato}/pdf?hash=${encodeURIComponent(
+              resultado.hash_documento,
+            )}`
+          : null)
+      : null;
 
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4 py-16">
@@ -119,8 +135,15 @@ export default function VerificarContratoPage() {
                 <dd className="text-white font-mono text-right break-all">{resultado.id_contrato}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-slate-400">Tipo</dt>
-                <dd className="text-white capitalize text-right">{resultado.tipo_contrato}</dd>
+                <dt className="text-slate-400">Tipo de servicio</dt>
+                <dd className="text-white text-right">
+                  {resultado.nombre_servicio || resultado.tipo_contrato}
+                  {resultado.categoria_servicio ? (
+                    <span className="block text-xs text-slate-400">
+                      {resultado.categoria_servicio}
+                    </span>
+                  ) : null}
+                </dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-slate-400">Generado</dt>
@@ -147,6 +170,18 @@ export default function VerificarContratoPage() {
                 </div>
               )}
             </dl>
+
+            {urlDescargaFirmada && (
+              <a
+                href={urlDescargaFirmada}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-6 inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg text-sm font-medium transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                Descargar PDF firmado
+              </a>
+            )}
 
             <p className="text-center text-xs text-slate-500 mt-6">
               Verificado el {fecha(resultado.verificado_en)}

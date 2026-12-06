@@ -321,7 +321,8 @@ export default function ContratoDetallePage() {
 
           <div className="text-sm text-slate-400 space-y-1">
             <p>
-              <span className="text-slate-300">Tipo:</span> {contrato.tipo_contrato}
+              <span className="text-slate-300">Tipo de servicio:</span>{' '}
+              {contrato.transaccion?.servicio?.nombre || contrato.tipo_contrato}
             </p>
             <p>
               <span className="text-slate-300">Generado:</span>{' '}
