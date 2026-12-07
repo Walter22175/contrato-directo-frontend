@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Transaccion } from '@/types';
+import CancelarOperacionModal from '@/components/transacciones/CancelarOperacionModal';
 
 const estadoColors: Record<string, string> = {
   pendiente: 'text-yellow-400 bg-yellow-400/10',
@@ -70,6 +71,7 @@ export default function TransaccionesPage() {
   const [txModal, setTxModal] = useState<Transaccion | null>(null);
   const [msg, setMsg] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
   const [modalComienzo, setModalComienzo] = useState(false);
+  const [cancelarTx, setCancelarTx] = useState<Transaccion | null>(null);
 
   const [porcentaje, setPorcentaje] = useState('100');
   const [comentario, setComentario] = useState('');
@@ -176,6 +178,18 @@ export default function TransaccionesPage() {
     setTxModal(null);
     setMontoReembolso('');
     setMotivoReembolso('');
+  };
+
+  const confirmarCancelacion = async (motivos: string[], explicacion: string) => {
+    if (!cancelarTx) return;
+    await accion(
+      cancelarTx.id_transaccion,
+      'post',
+      `/transacciones/${cancelarTx.id_transaccion}/cancelar-operacion`,
+      { motivos, explicacion },
+      'Operación cancelada. El contrato asociado quedó sin efecto y no se realizó ningún cobro.',
+    );
+    setCancelarTx(null);
   };
 
   const filtradas = transacciones.filter((t) => {
@@ -380,20 +394,42 @@ export default function TransaccionesPage() {
                   )}
 
                   {t.estado === 'en_proceso' && esCliente && (
-                    <Button
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => router.push(`/checkout?id_transaccion=${t.id_transaccion}`)}
-                    >
-                      <CreditCard className="w-4 h-4 mr-1" />
-                      Pagar con custodia
-                    </Button>
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => router.push(`/checkout?id_transaccion=${t.id_transaccion}`)}
+                      >
+                        <CreditCard className="w-4 h-4 mr-1" />
+                        Pagar con custodia
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => setCancelarTx(t)}
+                      >
+                        <XCircle className="w-4 h-4 mr-1" />
+                        Cancelar operación
+                      </Button>
+                    </>
                   )}
 
                   {t.estado === 'en_proceso' && esProveedor && (
-                    <span className="text-xs text-slate-400 self-center">
-                      Esperando el pago del cliente…
-                    </span>
+                    <>
+                      <span className="text-xs text-slate-400 self-center">
+                        Esperando el pago del cliente…
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => setCancelarTx(t)}
+                      >
+                        <XCircle className="w-4 h-4 mr-1" />
+                        Cancelar Operación
+                      </Button>
+                    </>
                   )}
 
                   {t.estado === 'en_custodia' &&
@@ -684,6 +720,19 @@ export default function TransaccionesPage() {
           </Card>
         </div>
       )}
+
+      <CancelarOperacionModal
+        open={!!cancelarTx}
+        rol={
+          cancelarTx && user && cancelarTx.id_proveedor === user.id_usuario
+            ? 'proveedor'
+            : 'cliente'
+        }
+        servicio={cancelarTx?.servicio?.nombre}
+        loading={!!accionando}
+        onClose={() => setCancelarTx(null)}
+        onConfirm={confirmarCancelacion}
+      />
     </div>
   );
 }

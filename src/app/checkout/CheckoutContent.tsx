@@ -5,14 +5,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import { Card, CardTitle } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import api, { extractData } from '@/lib/api';
+import api, { extractData, mensajeError } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { iconoServicio } from '@/lib/iconos';
-import { CreditCard, Banknote, Shield, AlertCircle, Loader2, CheckCircle, ArrowLeft } from 'lucide-react';
+import { CreditCard, Banknote, Shield, AlertCircle, Loader2, CheckCircle, ArrowLeft, XCircle } from 'lucide-react';
 import type { Transaccion } from '@/types';
 import { useStepTimer } from '@/hooks/useStepTimer';
 import { StepTimerCard } from '@/components/checkout/TimerDisplay';
 import { useFunnelAnalytics } from '@/hooks/useFunnelAnalytics';
+import CancelarOperacionModal from '@/components/transacciones/CancelarOperacionModal';
 
 const mpPublicKey = process.env.NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY || 'TEST-xxxxxxxxxxxxxxxx';
 
@@ -69,6 +70,9 @@ export function CheckoutContent() {
   const [mpInstance, setMpInstance] = useState<MercadoPagoInstance | null>(null);
   const [checkoutRendered, setCheckoutRendered] = useState(false);
   const [preferencia, setPreferencia] = useState<PreferenciaCheckout | null>(null);
+  const [cancelarOpen, setCancelarOpen] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
+  const [cancelMsg, setCancelMsg] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
   const checkoutContainerRef = useRef<HTMLDivElement>(null);
   
   // Timer automático con tracking de pasos
@@ -207,6 +211,33 @@ export function CheckoutContent() {
       router.push(`/checkout/exito?id_transaccion=${idTransaccion}&tiempo=${tiempoTotal}`);
     } catch {
       router.push(`/checkout/exito?id_transaccion=${idTransaccion}`);
+    }
+  };
+
+  const cancelarOperacion = async (motivos: string[], explicacion: string) => {
+    setCancelando(true);
+    setCancelMsg(null);
+    try {
+      await api.post(`/transacciones/${idTransaccion}/cancelar-operacion`, {
+        motivos,
+        explicacion,
+      });
+      setTransaccion((actual) =>
+        actual ? { ...actual, estado: 'cancelada' } : actual,
+      );
+      setCancelarOpen(false);
+      setCancelMsg({
+        tipo: 'ok',
+        texto: 'Operación cancelada. No se realizó ningún cobro.',
+      });
+    } catch (e) {
+      setCancelarOpen(false);
+      setCancelMsg({
+        tipo: 'error',
+        texto: mensajeError(e, 'No se pudo cancelar la operación'),
+      });
+    } finally {
+      setCancelando(false);
     }
   };
 
@@ -433,7 +464,22 @@ export function CheckoutContent() {
               <Card>
                 <CardTitle>Estado del pago</CardTitle>
                 <div className="mt-4 space-y-3 text-sm text-slate-400">
-                  {transaccion.estado === 'pendiente' && (
+              {transaccion.estado === 'en_proceso' && (
+                <Button
+                  onClick={() => {
+                    setCancelMsg(null);
+                    setCancelarOpen(true);
+                  }}
+                  variant="secondary"
+                  className="w-full mt-4 border border-red-500/40 text-red-300 hover:border-red-400"
+                  disabled={cancelando || processing}
+                >
+                  <XCircle className="w-4 h-4 mr-2" />
+                  Cancelar operación
+                </Button>
+              )}
+
+              {transaccion.estado === 'pendiente' && (
                     <p>
                       La oferta todavía no fue aceptada por el proveedor. Cuando la
                       acepte, vas a poder pagar con custodia.
@@ -491,6 +537,17 @@ export function CheckoutContent() {
           <div>
             <Card className="sticky top-24">
               <CardTitle>Detalle de Costos</CardTitle>
+              {cancelMsg && (
+                <div
+                  className={`mt-3 rounded-lg border px-3 py-2 text-sm ${
+                    cancelMsg.tipo === 'ok'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-red-500/30 bg-red-500/10 text-red-300'
+                  }`}
+                >
+                  {cancelMsg.texto}
+                </div>
+              )}
               <div className="mt-4 space-y-3">
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-400">Servicio</span>
@@ -531,6 +588,15 @@ export function CheckoutContent() {
           </div>
         </div>
       </div>
+
+      <CancelarOperacionModal
+        open={cancelarOpen}
+        rol="cliente"
+        servicio={transaccion.servicio?.nombre}
+        loading={cancelando}
+        onClose={() => setCancelarOpen(false)}
+        onConfirm={cancelarOperacion}
+      />
     </main>
   );
 }

@@ -208,4 +208,34 @@ describe('TransaccionesPage', () => {
       'Ambas partes deben notificar. El 30% se libera a las 72 h calendario.',
     );
   });
+
+  it('permite al cliente cancelar una operación en proceso', async () => {
+    mockearLista([txBase({ estado: 'en_proceso' })]);
+    (api.post as jest.Mock).mockResolvedValue({ data: {} });
+    await act(async () => {
+      render(<TransaccionesPage />);
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /cancelar operación/i }),
+    );
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /ya no necesito el servicio/i }),
+    );
+    fireEvent.change(screen.getByLabelText(/explicación/i), {
+      target: { value: 'Ya resolví el trabajo de otra forma.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /continuar/i }));
+
+    fireEvent.click(screen.getByTestId('confirm-accept'));
+    await act(async () => {});
+
+    expect(api.post).toHaveBeenCalledWith(
+      '/transacciones/tx-1/cancelar-operacion',
+      {
+        motivos: ['Ya no necesito el servicio'],
+        explicacion: 'Ya resolví el trabajo de otra forma.',
+      },
+    );
+  });
 });
