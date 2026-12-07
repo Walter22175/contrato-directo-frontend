@@ -9,6 +9,7 @@ import api, { extractData, mensajeError } from '@/lib/api';
 import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import CancelarOperacionModal from '@/components/transacciones/CancelarOperacionModal';
 import { useConfigPublica } from '@/hooks/useConfigPublica';
 import {
   MessageSquare, Send, Plus, ArrowLeft, Clock, User,
@@ -73,6 +74,9 @@ export default function MensajeriaPage() {
   const [firmandoAcuerdo, setFirmandoAcuerdo] = useState(false);
   const [abriendoPdf, setAbriendoPdf] = useState(false);
   const [abriendoPdfPreview, setAbriendoPdfPreview] = useState(false);
+  const [cancelarOperacionAbierto, setCancelarOperacionAbierto] = useState(false);
+  const [cancelandoOperacion, setCancelandoOperacion] = useState(false);
+  const [mensajeCancelacion, setMensajeCancelacion] = useState<string | null>(null);
   const [ajustando, setAjustando] = useState(false);
   const [ajusteAbierto, setAjusteAbierto] = useState(false);
   const [motivoAjuste, setMotivoAjuste] = useState('');
@@ -301,6 +305,8 @@ export default function MensajeriaPage() {
     setModalAcuerdoAbierto(false);
     setConfirmandoFirma(false);
     setConfirmandoEnvioPresupuesto(false);
+    setCancelarOperacionAbierto(false);
+    setMensajeCancelacion(null);
     void cargarMensajes(canal.id_canal);
     void cargarPresupuestos(canal.id_canal);
     if (canal.id_transaccion) void cargarContrato(canal.id_transaccion);
@@ -617,6 +623,25 @@ export default function MensajeriaPage() {
     }
   };
 
+  const cancelarOperacion = async (motivos: string[], explicacion: string) => {
+    if (!selectedCanal?.id_transaccion) return;
+    setCancelandoOperacion(true);
+    setError(null);
+    try {
+      await api.post(
+        `/transacciones/${selectedCanal.id_transaccion}/cancelar-operacion`,
+        { motivos, explicacion },
+      );
+      setCancelarOperacionAbierto(false);
+      setMensajeCancelacion('La operación fue cancelada correctamente.');
+      await refrescarCanal(selectedCanal.id_canal);
+    } catch (e: unknown) {
+      setError(mensajeError(e, 'No se pudo cancelar la operación'));
+    } finally {
+      setCancelandoOperacion(false);
+    }
+  };
+
   const otroParticipante = (canal: CanalComunicacion): Partial<Usuario> | null | undefined => {
     if (!user) return null;
     return canal.id_cliente === user.id_usuario ? canal.proveedor : canal.cliente;
@@ -684,6 +709,13 @@ export default function MensajeriaPage() {
   const pagoRealizado = ['en_custodia', 'completada', 'en_disputa'].includes(
     transaccionCanal?.estado ?? '',
   );
+  const operacionCancelada =
+    transaccionCanal?.estado === 'cancelada' ||
+    contratoAcuerdo?.estado === 'cancelado';
+  const puedeCancelarOperacion =
+    !!selectedCanal?.id_transaccion &&
+    ['pendiente', 'en_proceso'].includes(transaccionCanal?.estado ?? '') &&
+    !operacionCancelada;
 
   const etiquetaUnidad = (valor?: string | null) => {
     if (!valor) return '';
@@ -741,6 +773,18 @@ export default function MensajeriaPage() {
           {error}
           <button
             onClick={() => setError(null)}
+            className="ml-2 p-1 hover:opacity-70"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {mensajeCancelacion && (
+        <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 text-sm">
+          {mensajeCancelacion}
+          <button
+            onClick={() => setMensajeCancelacion(null)}
             className="ml-2 p-1 hover:opacity-70"
           >
             <X className="w-4 h-4" />
@@ -1033,6 +1077,19 @@ export default function MensajeriaPage() {
             </div>
           )}
 
+          {selectedCanal && (
+            <CancelarOperacionModal
+              open={cancelarOperacionAbierto}
+              rol={esProveedorDelCanal ? 'proveedor' : 'cliente'}
+              servicio={selectedCanal.servicio?.nombre}
+              loading={cancelandoOperacion}
+              onClose={() => setCancelarOperacionAbierto(false)}
+              onConfirm={(motivos, explicacion) => {
+                void cancelarOperacion(motivos, explicacion);
+              }}
+            />
+          )}
+
           {/* Modal: acuerdo digital para firmar antes de pagar */}
           {modalAcuerdoAbierto && contratoAcuerdo && selectedCanal && (
             <div
@@ -1135,6 +1192,20 @@ export default function MensajeriaPage() {
                       >
                         {firmandoAcuerdo ? <Loader2 className="w-4 h-4 animate-spin" /> : <PenLine className="w-4 h-4" />}
                         Firmar acuerdo
+                      </button>
+                    )}
+
+                    {puedeCancelarOperacion && (
+                      <button
+                        onClick={() => {
+                          setModalAcuerdoAbierto(false);
+                          setError(null);
+                          setCancelarOperacionAbierto(true);
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-red-400 hover:text-red-300 text-sm font-semibold transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                        Cancelar operación
                       </button>
                     )}
                   </div>
@@ -1332,8 +1403,15 @@ export default function MensajeriaPage() {
                             </span>
                           )}
                         </p>
-                        {contratoAcuerdo && contratoAcuerdo.estado !== 'firmado' && (
-                          firmaProveedorAcuerdo ? (
+                        {operacionCancelada && (
+                          <p className="mt-3 text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+                            La operación fue cancelada. No se realizará ningún cobro.
+                          </p>
+                        )}
+                        {contratoAcuerdo &&
+                          contratoAcuerdo.estado !== 'firmado' &&
+                          contratoAcuerdo.estado !== 'cancelado' &&
+                          (firmaProveedorAcuerdo ? (
                             <p className="mt-3 text-xs text-slate-400">
                               Ya firmaste el contrato. Falta la firma del cliente para habilitar el pago.
                             </p>
@@ -1345,7 +1423,18 @@ export default function MensajeriaPage() {
                               <PenLine className="w-4 h-4" />
                               Firmar contrato
                             </Link>
-                          )
+                          ))}
+                        {puedeCancelarOperacion && (
+                          <button
+                            onClick={() => {
+                              setError(null);
+                              setCancelarOperacionAbierto(true);
+                            }}
+                            className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2 border border-red-500/40 hover:border-red-400 text-red-400 hover:text-red-300 text-sm font-semibold rounded-lg transition-colors"
+                          >
+                            <X className="w-4 h-4" />
+                            Cancelar operación
+                          </button>
                         )}
                         {presupuestos.length > 0 && (
                           <div className="mt-3 pt-3 border-t border-slate-700">
@@ -1501,7 +1590,19 @@ export default function MensajeriaPage() {
                     selectedCanal.id_transaccion ? (
                       /* ---- Cliente: transacción creada (falta firmar y/o pagar) ---- */
                       <div className="space-y-3">
-                        {pagoRealizado ? (
+                        {operacionCancelada ? (
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-red-500/15 border border-red-500/40 flex items-center justify-center flex-shrink-0">
+                              <X className="w-5 h-5 text-red-400" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-red-400">Operación cancelada</p>
+                              <p className="text-xs text-slate-400">
+                                La operación quedó sin efecto y no se realizará ningún cobro.
+                              </p>
+                            </div>
+                          </div>
+                        ) : pagoRealizado ? (
                           <div className="flex items-center gap-3">
                             <div className="w-9 h-9 rounded-full bg-green-500/15 border border-green-500/40 flex items-center justify-center flex-shrink-0">
                               <Check className="w-5 h-5 text-green-400" />
@@ -1600,6 +1701,18 @@ export default function MensajeriaPage() {
                               {pagando ? 'Generando pago...' : 'Ir a pagar'}
                             </button>
                           </div>
+                        )}
+                        {puedeCancelarOperacion && (
+                          <button
+                            onClick={() => {
+                              setError(null);
+                              setCancelarOperacionAbierto(true);
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 border border-red-500/40 hover:border-red-400 text-red-400 hover:text-red-300 text-sm font-semibold rounded-lg transition-colors"
+                          >
+                            <X className="w-4 h-4" />
+                            Cancelar operación
+                          </button>
                         )}
                       </div>
                     ) : (

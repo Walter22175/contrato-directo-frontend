@@ -632,6 +632,105 @@ describe('MensajeriaPage (resaltado de mensajes sin leer)', () => {
     ).toBeInTheDocument();
   });
 
+  it('permite cancelar la operación antes del pago desde el chat', async () => {
+    const contrato = {
+      id_contrato: 'contrato-cancel',
+      id_transaccion: 'tx-cancel',
+      tipo_contrato: 'servicio',
+      incluye_iva: false,
+      estado: 'pendiente_firma',
+      fecha_generacion: reciente,
+      transaccion: {
+        id_transaccion: 'tx-cancel',
+        id_cliente: 'test-user-id',
+        id_proveedor: 'proveedor-1',
+        monto_acordado: 250000,
+        moneda: 'ARS',
+        estado: 'en_proceso',
+        tipo_servicio: 'max',
+        servicio: { id_servicio: 3, nombre: 'Plomería' },
+      },
+      firmas: [
+        {
+          id_firma: 'firma-prov',
+          id_contrato: 'contrato-cancel',
+          id_usuario: 'proveedor-1',
+          proveedor_firma: 'docusign',
+          fecha_firma: reciente,
+          estado: 'exitosa',
+        },
+      ],
+    };
+    const canal = baseCanal(1, {
+      id_transaccion: 'tx-cancel',
+      presupuesto_monto: '250000.00',
+      presupuesto_moneda: 'ARS',
+      presupuesto_enviado_en: reciente,
+      servicio: { id_servicio: 3, nombre: 'Plomería' },
+      transaccion: {
+        id_transaccion: 'tx-cancel',
+        estado: 'en_proceso',
+        monto_acordado: '250000.00',
+        tipo_servicio: 'max',
+      },
+    });
+    const respuesta = (payload: unknown) => ({
+      data: { statusCode: 200, timestamp: '', data: payload },
+    });
+
+    (api.get as jest.Mock).mockImplementation((url: string) => {
+      if (url === '/mensajeria/canales') {
+        return Promise.resolve(respuesta({ data: [canal], meta: { total: 1 } }));
+      }
+      if (url === '/mensajeria/canales/1') {
+        return Promise.resolve(respuesta(canal));
+      }
+      if (url === '/mensajeria/canales/1/mensajes' || url === '/mensajeria/canales/1/presupuestos') {
+        return Promise.resolve(respuesta({ data: [], meta: { total: 0 } }));
+      }
+      if (url === '/contratos') {
+        return Promise.resolve(respuesta({ data: [contrato], meta: { total: 1 } }));
+      }
+      return Promise.resolve(respuesta({}));
+    });
+    (api.post as jest.Mock).mockResolvedValue(respuesta({}));
+
+    await act(async () => {
+      render(<MensajeriaPage />);
+    });
+    await act(async () => {
+      fireEvent.click(filaDe('Contacto1 Prueba'));
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Cancelar operación/i }));
+    });
+    expect(screen.getByRole('dialog', { name: 'Cancelar operación' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Ya no necesito el servicio'));
+      fireEvent.change(screen.getByLabelText(/Explicación/i), {
+        target: { value: 'El proveedor y yo acordamos no continuar con el trabajo.' },
+      });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Continuar/i }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('confirm-accept'));
+      await Promise.resolve();
+    });
+
+    expect(api.post).toHaveBeenCalledWith(
+      '/transacciones/tx-cancel/cancelar-operacion',
+      {
+        motivos: ['Ya no necesito el servicio'],
+        explicacion: 'El proveedor y yo acordamos no continuar con el trabajo.',
+      },
+    );
+  });
+
   it('regenera el PDF firmado en vez de abrir la URL almacenada', async () => {
     const contrato = {
       id_contrato: 'contrato-firmado',
