@@ -161,7 +161,11 @@ export default function Sidebar({ role = 'cliente' }: { role?: string }) {
   const links =
     role === 'admin'
       ? esSuperAdmin
-        ? [...adminLinksVisibles, ...adminClienteLinks]
+        ? [
+            ...adminLinksVisibles.slice(0, 1),
+            ...adminClienteLinks,
+            ...adminLinksVisibles.slice(1),
+          ]
         : adminLinksVisibles
       : role === 'proveedor'
         ? providerLinks
