@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import api, { extractData, mensajeError } from '@/lib/api';
+import { formatCurrency, formatDate } from '@/lib/utils';
 import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -16,7 +17,7 @@ import {
   DollarSign, Check, CheckCheck, Loader2, X, Lock, BadgeCheck, Wallet,
   FileText, PenLine, Eye
 } from 'lucide-react';
-import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto, Contrato } from '@/types';
+import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto, Contrato, HitoCuota } from '@/types';
 
 const UNIDADES_MEDIDA: { valor: string; etiqueta: string }[] = [
   { valor: 'hora', etiqueta: 'Por Hora' },
@@ -36,7 +37,7 @@ const INTERVALO_REFRESCO_MS = 8000;
 export default function MensajeriaPage() {
   const { user } = useAuthStore();
   const router = useRouter();
-  const { monto_maximo_servicio_rapido: topeServicioExpress } = useConfigPublica();
+  const { monto_maximo_servicio_rapido: topeServicioExpress, monto_maximo_pago_unico: topePagoUnico } = useConfigPublica();
   const [canales, setCanales] = useState<CanalComunicacion[]>([]);
   const [canalesLoading, setCanalesLoading] = useState(true);
 
@@ -61,6 +62,7 @@ export default function MensajeriaPage() {
   const [montoPresupuesto, setMontoPresupuesto] = useState('');
   const [unidadMedidaPresupuesto, setUnidadMedidaPresupuesto] = useState('');
   const [descripcionPresupuesto, setDescripcionPresupuesto] = useState('');
+  const [numeroCuotasPresupuesto, setNumeroCuotasPresupuesto] = useState('2');
   const [enviandoPresupuesto, setEnviandoPresupuesto] = useState(false);
   const [confirmandoEnvioPresupuesto, setConfirmandoEnvioPresupuesto] = useState(false);
   const [pagando, setPagando] = useState(false);
@@ -68,6 +70,7 @@ export default function MensajeriaPage() {
   const [pagandoId, setPagandoId] = useState<number | null>(null);
   // Acuerdo digital para presupuestos que superan el tope de Servicio Express
   const [contratoAcuerdo, setContratoAcuerdo] = useState<Contrato | null>(null);
+  const [cuotasCanal, setCuotasCanal] = useState<HitoCuota[]>([]);
   const [cargandoContrato, setCargandoContrato] = useState(false);
   const [modalAcuerdoAbierto, setModalAcuerdoAbierto] = useState(false);
   const [confirmandoFirma, setConfirmandoFirma] = useState(false);
@@ -254,6 +257,16 @@ export default function MensajeriaPage() {
     }
   }, []);
 
+  const cargarHitos = useCallback(async (idTransaccion: string) => {
+    try {
+      const res = await api.get(`/hitos/transaccion/${idTransaccion}`);
+      const data = extractData<HitoCuota[] | { data?: HitoCuota[] } | null>(res);
+      setCuotasCanal(Array.isArray(data) ? data : data?.data || []);
+    } catch {
+      setCuotasCanal([]);
+    }
+  }, []);
+
   const refrescarCanal = useCallback(async (idCanal: number) => {
     try {
       const res = await api.get(`/mensajeria/canales/${idCanal}`);
@@ -261,12 +274,15 @@ export default function MensajeriaPage() {
       if (data) {
         setSelectedCanal((prev) => (prev && prev.id_canal === idCanal ? data : prev));
         setCanales((prev) => prev.map((c) => (c.id_canal === idCanal ? { ...c, ...data } : c)));
-        if (data.id_transaccion) void cargarContrato(data.id_transaccion);
+        if (data.id_transaccion) {
+          void cargarContrato(data.id_transaccion);
+          void cargarHitos(data.id_transaccion);
+        }
       }
     } catch {
       /* se ignora: la lista se refresca al volver */
     }
-  }, [cargarContrato]);
+  }, [cargarContrato, cargarHitos]);
 
   useEffect(() => {
     const nueva = notificaciones[0];
@@ -309,7 +325,10 @@ export default function MensajeriaPage() {
     setMensajeCancelacion(null);
     void cargarMensajes(canal.id_canal);
     void cargarPresupuestos(canal.id_canal);
-    if (canal.id_transaccion) void cargarContrato(canal.id_transaccion);
+    if (canal.id_transaccion) {
+      void cargarContrato(canal.id_transaccion);
+      void cargarHitos(canal.id_transaccion);
+    }
     // Al abrir la conversación se marcan como leídos y se limpia el contador
     if ((canal.mensajes_sin_leer ?? 0) > 0) {
       setCanales((prev) =>
@@ -327,6 +346,7 @@ export default function MensajeriaPage() {
       void refrescarCanal(idCanal);
       void cargarMensajes(idCanal);
       void cargarPresupuestos(idCanal);
+      if (selectedCanal.id_transaccion) void cargarHitos(selectedCanal.id_transaccion);
     }, 12000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -415,6 +435,7 @@ export default function MensajeriaPage() {
         ...(descripcionPresupuesto.trim()
           ? { descripcion: descripcionPresupuesto.trim() }
           : {}),
+        ...(montoNum >= topePagoUnico ? { numero_cuotas: parseInt(numeroCuotasPresupuesto, 10) } : {}),
       });
       setMontoPresupuesto('');
       setUnidadMedidaPresupuesto('');
@@ -556,6 +577,19 @@ export default function MensajeriaPage() {
     }
   };
 
+  /** Lleva al checkout de una cuota puntual (o de la primera pendiente). */
+  const irAPagarCuota = (idHito?: number) => {
+    if (!selectedCanal?.id_transaccion) return;
+    const cuota =
+      idHito != null
+        ? cuotasCanal.find((h) => h.id_hito === idHito)
+        : cuotasCanal.find((h) => !h.pagado && !h.fecha_liberacion);
+    const query = cuota
+      ? `?id_transaccion=${selectedCanal.id_transaccion}&id_hito=${cuota.id_hito}`
+      : `?id_transaccion=${selectedCanal.id_transaccion}`;
+    router.push(`/checkout${query}`);
+  };
+
   /** Decide entre pago directo (Express) o firma del acuerdo (más del tope). */
   const procesarPagoPresupuesto = async (idPresupuesto?: number, monto?: number) => {
     if (!selectedCanal) return;
@@ -565,7 +599,7 @@ export default function MensajeriaPage() {
       return;
     }
     if (selectedCanal.id_transaccion && contratoAcuerdo?.estado === 'firmado') {
-      router.push(`/checkout?id_transaccion=${selectedCanal.id_transaccion}`);
+      irAPagarCuota();
       return;
     }
     await iniciarFirmaYPago(idPresupuesto);
@@ -706,9 +740,16 @@ export default function MensajeriaPage() {
   );
   const yaFirmeAcuerdo = !!user && firmasExitosas.some((f) => f.id_usuario === user.id_usuario);
   const acuerdoFirmado = contratoAcuerdo?.estado === 'firmado';
-  const pagoRealizado = ['en_custodia', 'completada', 'en_disputa'].includes(
-    transaccionCanal?.estado ?? '',
+  const cuotasPendientes = cuotasCanal.filter(
+    (h) => !h.pagado && !h.fecha_liberacion,
   );
+  const todasCuotasPagadas =
+    cuotasCanal.length > 0 && cuotasPendientes.length === 0;
+  const pagoRealizado =
+    transaccionCanal?.estado === 'completada' ||
+    transaccionCanal?.estado === 'en_disputa' ||
+    (transaccionCanal?.estado === 'en_custodia' &&
+      (cuotasCanal.length === 0 || todasCuotasPagadas));
   const operacionCancelada =
     transaccionCanal?.estado === 'cancelada' ||
     contratoAcuerdo?.estado === 'cancelado';
@@ -1174,7 +1215,7 @@ export default function MensajeriaPage() {
 
                     {acuerdoFirmado ? (
                       <button
-                        onClick={() => router.push(`/checkout?id_transaccion=${selectedCanal.id_transaccion}`)}
+                        onClick={() => irAPagarCuota()}
                         className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
                       >
                         <Wallet className="w-4 h-4" />
@@ -1538,6 +1579,76 @@ export default function MensajeriaPage() {
                                 className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-cyan-500"
                               />
                             </div>
+                            {parseFloat(montoPresupuesto) >= topePagoUnico && (
+                              <div>
+                                <label className="block text-xs text-slate-400 mb-1">
+                                  Cuotas / Hitos (máx. 10)
+                                </label>
+                                <div className="flex items-center gap-2">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      setNumeroCuotasPresupuesto(
+                                        String(
+                                          Math.max(
+                                            2,
+                                            parseInt(numeroCuotasPresupuesto, 10) - 1 || 2,
+                                          ),
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    -
+                                  </Button>
+                                  <input
+                                    type="number"
+                                    min={2}
+                                    max={10}
+                                    value={numeroCuotasPresupuesto}
+                                    onChange={(e) => {
+                                      const n = parseInt(e.target.value, 10);
+                                      if (Number.isNaN(n)) {
+                                        setNumeroCuotasPresupuesto('2');
+                                        return;
+                                      }
+                                      setNumeroCuotasPresupuesto(
+                                        String(Math.min(10, Math.max(2, n))),
+                                      );
+                                    }}
+                                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-center focus:outline-none focus:border-cyan-500"
+                                  />
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      setNumeroCuotasPresupuesto(
+                                        String(
+                                          Math.min(
+                                            10,
+                                            parseInt(numeroCuotasPresupuesto, 10) + 1 || 3,
+                                          ),
+                                        ),
+                                      )
+                                    }
+                                  >
+                                    +
+                                  </Button>
+                                </div>
+                                <p className="text-xs text-slate-500 mt-1">
+                                  Valor estimado por cuota:{' '}
+                                  {formatCurrency(
+                                    Math.round(
+                                      ((parseFloat(montoPresupuesto) as number) /
+                                        parseInt(numeroCuotasPresupuesto, 10)) *
+                                        100,
+                                    ) / 100,
+                                  )}
+                                </p>
+                              </div>
+                            )}
                           </div>
                           {presupuestoSuperaTope && (
                             <button
@@ -1647,13 +1758,51 @@ export default function MensajeriaPage() {
                               </p>
                             </div>
 
+                            {cuotasCanal.length > 0 && (
+                              <div className="mt-3 border border-slate-700 rounded-lg p-3 space-y-2">
+                                <p className="text-xs font-semibold text-slate-300">
+                                  Cuotas del acuerdo
+                                </p>
+                                {cuotasCanal.map((h) => (
+                                  <div
+                                    key={h.id_hito}
+                                    className="flex items-center justify-between gap-2 text-xs"
+                                  >
+                                    <div>
+                                      <p className="text-white font-medium">Cuota #{h.numero_hito}</p>
+                                      <p className="text-slate-500">
+                                        Vence {h.fecha_limite ? formatDate(h.fecha_limite) : 'sin fecha'}
+                                      </p>
+                                    </div>
+                                    <div className="text-right">
+                                      <p className="text-white">{formatCurrency(Number(h.monto))}</p>
+                                      <span className={h.pagado ? 'text-green-400' : 'text-slate-400'}>
+                                        {h.pagado ? 'Pagada' : h.estado.replace('_', ' ')}
+                                      </span>
+                                    </div>
+                                    {acuerdoFirmado && !h.pagado && (
+                                      <button
+                                        onClick={() => irAPagarCuota(h.id_hito)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-700 text-white font-semibold"
+                                      >
+                                        <Wallet className="w-3 h-3" />
+                                        Pagar
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
                             {acuerdoFirmado ? (
                               <button
-                                onClick={() => router.push(`/checkout?id_transaccion=${selectedCanal.id_transaccion}`)}
+                                onClick={() => irAPagarCuota()}
                                 className="mt-3 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
                               >
                                 <Wallet className="w-4 h-4" />
-                                Pagar
+                                {cuotasPendientes.length > 1
+                                  ? 'Pagar cuota'
+                                  : 'Pagar'}
                               </button>
                             ) : (
                               <>

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '@/store/auth';
 import api, { extractData } from '@/lib/api';
 import { Card } from '@/components/ui/Card';
-import { Settings, Zap, Percent, Save, Loader2, Receipt } from 'lucide-react';
+import { Settings, Zap, Percent, Save, Loader2, Receipt, CreditCard } from 'lucide-react';
 
 type RespuestaApi<T> = T & { data?: T };
 type ErrorApi = { response?: { data?: { message?: string } } };
@@ -24,6 +24,7 @@ export default function AdminConfiguracionPage() {
   const [configs, setConfigs] = useState<Record<string, ConfigItem>>({});
   const [montoExpress, setMontoExpress] = useState('');
   const [comision, setComision] = useState('');
+  const [montoPagoUnico, setMontoPagoUnico] = useState('');
   const [ventaProductos, setVentaProductos] = useState('false');
   const [percepcionRg, setPercepcionRg] = useState('false');
   const [alicuotaIva, setAlicuotaIva] = useState('');
@@ -43,6 +44,7 @@ export default function AdminConfiguracionPage() {
       setConfigs(map);
       setMontoExpress(map.MONTO_MAXIMO_SERVICIO_RAPIDO?.valor || '');
       setComision(map.COMISION_PORCENTAJE_APP?.valor || '');
+      setMontoPagoUnico(map.MONTO_MAXIMO_PAGO_UNICO?.valor || '');
       setVentaProductos(map.VENTA_PRODUCTOS_HABILITADA?.valor || 'false');
       setPercepcionRg(map.IVA_PERCEPCION_RG5794_HABILITADA?.valor || 'false');
       setAlicuotaIva(map.IVA_ALICUOTA_GENERAL?.valor || '');
@@ -119,7 +121,7 @@ export default function AdminConfiguracionPage() {
                 <h2 className="text-lg font-semibold text-white">Límite de Servicios Express</h2>
               </div>
               <p className="text-sm text-slate-400">
-                Monto máximo (ARS) para clasificar un servicio como <strong className="text-white">Rápido</strong> (2 clics).
+                Monto máximo (ARS) para clasificar un servicio como <strong className="text-white">Express</strong> (2 clics).
                 Supera este monto → Servicio Max (contrato PDF + firma digital).
               </p>
               <div className="flex items-end gap-3">
@@ -190,6 +192,47 @@ export default function AdminConfiguracionPage() {
               </div>
               <p className="text-xs text-slate-500">
                 Actual: {configs.COMISION_PORCENTAJE_APP?.valor}% · {configs.COMISION_PORCENTAJE_APP?.descripcion}
+              </p>
+            </div>
+          </Card>
+
+          <Card>
+            <div className="p-6 space-y-4">
+              <div className="flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-blue-400" />
+                <h2 className="text-lg font-semibold text-white">Límite de Pago Único</h2>
+              </div>
+              <p className="text-sm text-slate-400">
+                Monto máximo (ARS) para clasificar una transacción como <strong className="text-white">pago en una sola cuota</strong>.
+                Por encima de este monto el servicio puede parcelarse en hasta 10 cuotas/hitos.
+              </p>
+              <div className="flex items-end gap-3">
+                <div className="flex-1">
+                  <label className="block text-xs text-slate-400 mb-1">Monto máximo pago único (ARS)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={montoPagoUnico}
+                    onChange={(e) => setMontoPagoUnico(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-slate-800 border border-slate-600 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                  />
+                </div>
+                <button
+                  onClick={() => guardar('MONTO_MAXIMO_PAGO_UNICO', montoPagoUnico)}
+                  disabled={guardando !== null || !montoPagoUnico || Number(montoPagoUnico) <= 0}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+                >
+                  {guardando === 'MONTO_MAXIMO_PAGO_UNICO' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  Guardar
+                </button>
+              </div>
+              <p className="text-xs text-slate-500">
+                Actual: ${configs.MONTO_MAXIMO_PAGO_UNICO?.valor || '—'} · {configs.MONTO_MAXIMO_PAGO_UNICO?.descripcion}
               </p>
             </div>
           </Card>

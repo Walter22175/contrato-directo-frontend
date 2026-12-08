@@ -148,6 +148,23 @@ export interface Transaccion {
   fecha_inicio_servicio_at?: string | null;
   fecha_liberacion_anticipada_at?: string | null;
   fecha_fin_estimada?: string | null;
+  tipo_servicio?: 'rapido' | 'max';
+  hitos?: HitoCuota[];
+}
+
+export interface HitoCuota {
+  id_hito: number;
+  id_transaccion?: string;
+  numero_hito: number;
+  descripcion?: string | null;
+  monto: number;
+  estado: string;
+  fecha_limite?: string | null;
+  fecha_conformidad?: string | null;
+  fecha_liberacion?: string | null;
+  monto_liberado?: number | null;
+  pagado?: boolean;
+  estado_pago?: string | null;
 }
 
 export interface EstadoInicioServicio {

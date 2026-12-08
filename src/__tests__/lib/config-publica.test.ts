@@ -4,6 +4,7 @@ import {
   limpiarCacheConfigPublica,
   COMISION_FALLBACK,
   MONTO_EXPRESS_FALLBACK,
+  MONTO_PAGO_UNICO_FALLBACK,
 } from '@/lib/config-publica';
 
 jest.mock('@/lib/api', () => ({
@@ -19,15 +20,20 @@ describe('config-publica', () => {
     limpiarCacheConfigPublica();
     getMock.mockReset();
     getMock.mockResolvedValue({
-      data: { comision_porcentaje: 12, monto_maximo_servicio_rapido: 250000 },
+      data: {
+        comision_porcentaje: 8,
+        monto_maximo_servicio_rapido: 150000,
+        monto_maximo_pago_unico: 600000,
+      },
     });
   });
 
   it('devuelve los valores vigentes del backend', async () => {
     const cfg = await obtenerConfigPublica();
     expect(cfg).toEqual({
-      comision_porcentaje: 12,
-      monto_maximo_servicio_rapido: 250000,
+      comision_porcentaje: 8,
+      monto_maximo_servicio_rapido: 150000,
+      monto_maximo_pago_unico: 600000,
     });
     expect(getMock).toHaveBeenCalledWith('/configuracion/publica');
   });
@@ -43,6 +49,7 @@ describe('config-publica', () => {
     const cfg = await obtenerConfigPublica();
     expect(cfg.comision_porcentaje).toBe(COMISION_FALLBACK);
     expect(cfg.monto_maximo_servicio_rapido).toBe(MONTO_EXPRESS_FALLBACK);
+    expect(cfg.monto_maximo_pago_unico).toBe(MONTO_PAGO_UNICO_FALLBACK);
   });
 
   it('usa fallback si la petición falla', async () => {
@@ -50,6 +57,7 @@ describe('config-publica', () => {
     const cfg = await obtenerConfigPublica();
     expect(cfg.comision_porcentaje).toBe(COMISION_FALLBACK);
     expect(cfg.monto_maximo_servicio_rapido).toBe(MONTO_EXPRESS_FALLBACK);
+    expect(cfg.monto_maximo_pago_unico).toBe(MONTO_PAGO_UNICO_FALLBACK);
   });
 
   it('limpiarCacheConfigPublica fuerza una nueva petición', async () => {

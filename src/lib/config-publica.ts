@@ -8,10 +8,12 @@ import api, { extractData } from './api';
  */
 export const COMISION_FALLBACK = 8;
 export const MONTO_EXPRESS_FALLBACK = 150000;
+export const MONTO_PAGO_UNICO_FALLBACK = 600000;
 
 export interface ConfigPublica {
   comision_porcentaje: number;
   monto_maximo_servicio_rapido: number;
+  monto_maximo_pago_unico: number;
 }
 
 const TTL_MS = 5 * 60 * 1000;
@@ -32,6 +34,8 @@ export async function obtenerConfigPublica(): Promise<ConfigPublica> {
           Number(data?.comision_porcentaje) || COMISION_FALLBACK,
         monto_maximo_servicio_rapido:
           Number(data?.monto_maximo_servicio_rapido) || MONTO_EXPRESS_FALLBACK,
+        monto_maximo_pago_unico:
+          Number(data?.monto_maximo_pago_unico) || MONTO_PAGO_UNICO_FALLBACK,
       };
       cache = { valor, ts: Date.now() };
       return valor;
@@ -41,6 +45,7 @@ export async function obtenerConfigPublica(): Promise<ConfigPublica> {
       return {
         comision_porcentaje: COMISION_FALLBACK,
         monto_maximo_servicio_rapido: MONTO_EXPRESS_FALLBACK,
+        monto_maximo_pago_unico: MONTO_PAGO_UNICO_FALLBACK,
       } satisfies ConfigPublica;
     })
     .finally(() => {

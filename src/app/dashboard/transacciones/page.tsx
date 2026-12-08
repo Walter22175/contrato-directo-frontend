@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardTitle } from '@/components/ui/Card';
@@ -21,6 +21,7 @@ import {
   Handshake,
   Send,
   X,
+  RotateCcw,
 } from 'lucide-react';
 import type { Transaccion } from '@/types';
 import CancelarOperacionModal from '@/components/transacciones/CancelarOperacionModal';
@@ -55,12 +56,12 @@ const FILTROS = [
   'cancelada',
 ];
 
-type Modal = 'conformidad' | 'reembolso' | null;
+type Modal = 'conformidad' | 'reembolso' | 'parcelar' | null;
 
 const MODAL_COMIENZO_KEY = 'cd_modal_comienzo_visto';
 
 export default function TransaccionesPage() {
-  const { comision_porcentaje } = useConfigPublica();
+  const { comision_porcentaje, monto_maximo_pago_unico } = useConfigPublica();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const [transacciones, setTransacciones] = useState<Transaccion[]>([]);
@@ -77,6 +78,8 @@ export default function TransaccionesPage() {
   const [comentario, setComentario] = useState('');
   const [montoReembolso, setMontoReembolso] = useState('');
   const [motivoReembolso, setMotivoReembolso] = useState('');
+  const [parcelarTx, setParcelarTx] = useState<Transaccion | null>(null);
+  const [numeroCuotas, setNumeroCuotas] = useState('2');
 
   const fetchTransacciones = useCallback(async () => {
     try {
@@ -178,6 +181,25 @@ export default function TransaccionesPage() {
     setTxModal(null);
     setMontoReembolso('');
     setMotivoReembolso('');
+  };
+
+  const enviarParcelar = async () => {
+    if (!parcelarTx) return;
+    const n = parseInt(numeroCuotas, 10);
+    if (!n || n < 2 || n > 10) {
+      setMsg({ tipo: 'error', texto: 'Seleccioná entre 2 y 10 cuotas' });
+      return;
+    }
+    await accion(
+      parcelarTx.id_transaccion,
+      'post',
+      `/transacciones/${parcelarTx.id_transaccion}/parcelar`,
+      { numero_cuotas: n },
+      `Operación parcelada en ${n} cuota${n > 1 ? 's' : ''}. Cada cuota tiene su propio pago y liberación.`,
+    );
+    setModal(null);
+    setParcelarTx(null);
+    setNumeroCuotas('2');
   };
 
   const confirmarCancelacion = async (motivos: string[], explicacion: string) => {
@@ -282,6 +304,11 @@ export default function TransaccionesPage() {
             const esCliente = !!user && t.id_cliente === user.id_usuario;
             const esProveedor = !!user && t.id_proveedor === user.id_usuario;
             const busy = ocupado(t.id_transaccion);
+            const puedeParcelar =
+              esProveedor &&
+              t.tipo_servicio === 'max' &&
+              t.monto_acordado >= monto_maximo_pago_unico &&
+              (!t.hitos || t.hitos.length === 0);
             const yaNotifiqueInicio =
               (esCliente && !!t.fecha_inicio_servicio_cliente) ||
               (esProveedor && !!t.fecha_inicio_servicio_proveedor);
@@ -354,6 +381,79 @@ export default function TransaccionesPage() {
                     <p className="text-lg font-bold text-white">{formatCurrency(t.monto_acordado)}</p>
                     <p className="text-xs text-slate-500">{formatDate(t.fecha_creacion)}</p>
                   </div>
+                  {t.hitos && t.hitos.length > 0 && (
+                    <div className="flex flex-col gap-1 mt-2">
+                      <div className="text-xs font-medium text-slate-300 mb-1">
+                        Cuotas / Hitos ({t.hitos?.length})
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 text-xs">
+                        <div className="bg-slate-700/40 px-2 py-1 rounded text-center">
+                          <span className="text-slate-400">N°</span>
+                        </div>
+                        <div className="bg-slate-700/40 px-2 py-1 rounded text-center">
+                          <span className="text-slate-400">Vencimiento</span>
+                        </div>
+                        <div className="bg-slate-700/40 px-2 py-1 rounded text-right">
+                          <span className="text-slate-400">Valor</span>
+                        </div>
+                        <div className="bg-slate-700/40 px-2 py-1 rounded text-center">
+                          <span className="text-slate-400">Estado</span>
+                        </div>
+                        {t.hitos?.map((h) => (
+                          <React.Fragment key={h.id_hito}>
+                            <div className="bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded">
+                              <span className="text-cyan-400 text-center block">{h.numero_hito}</span>
+                            </div>
+                            <div
+                              className={`bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-center ${
+                                h.estado === 'pendiente' ? 'text-yellow-400' : 'text-slate-400'
+                              }`}
+                            >
+                              {h.fecha_limite ? formatDate(h.fecha_limite) : '—'}
+                            </div>
+                            <div className="bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-right">
+                              {formatCurrency(h.monto)}
+                            </div>
+                            <div
+                              className={`bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-center ${
+                                h.pagado
+                                  ? 'text-cyan-400'
+                                  : h.estado === 'liberado'
+                                    ? 'text-green-400'
+                                    : h.estado === 'conformado'
+                                      ? 'text-cyan-400'
+                                      : h.estado === 'completado'
+                                        ? 'text-blue-400'
+                                        : 'text-slate-400'
+                              }`}
+                            >
+                              {h.pagado ? 'pagado' : h.estado.replace('_', ' ')}
+                            </div>
+                          </React.Fragment>
+                        ))}
+                      </div>
+                      {esCliente && (
+                        <div className="flex flex-wrap gap-2 mt-1">
+                          {t.hitos
+                            ?.filter((h) => h.estado === 'pendiente' && !h.pagado)
+                            .map((h) => (
+                              <Button
+                                key={h.id_hito}
+                                size="sm"
+                                onClick={() =>
+                                  router.push(
+                                    `/checkout?id_transaccion=${t.id_transaccion}&id_hito=${h.id_hito}`,
+                                  )
+                                }
+                              >
+                                <CreditCard className="w-4 h-4 mr-1" />
+                                Pagar Cuota #{h.numero_hito}
+                              </Button>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <span className={`px-3 py-1 rounded-full text-xs font-medium ${estadoColors[t.estado] || 'text-slate-400 bg-slate-700/50'}`}>
                     {t.estado.replace('_', ' ')}
                   </span>
@@ -384,6 +484,21 @@ export default function TransaccionesPage() {
                         <XCircle className="w-4 h-4 mr-1" />
                         Rechazar
                       </Button>
+                      {puedeParcelar && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => {
+                            setParcelarTx(t);
+                            setNumeroCuotas('2');
+                            setModal('parcelar');
+                          }}
+                        >
+                          <RotateCcw className="w-4 h-4 mr-1" />
+                          Parcelar en cuotas
+                        </Button>
+                      )}
                     </>
                   )}
 
@@ -429,6 +544,21 @@ export default function TransaccionesPage() {
                         <XCircle className="w-4 h-4 mr-1" />
                         Cancelar Operación
                       </Button>
+                      {puedeParcelar && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => {
+                            setParcelarTx(t);
+                            setNumeroCuotas('2');
+                            setModal('parcelar');
+                          }}
+                        >
+                          <RotateCcw className="w-4 h-4 mr-1" />
+                          Parcelar en cuotas
+                        </Button>
+                      )}
                     </>
                   )}
 
@@ -733,6 +863,122 @@ export default function TransaccionesPage() {
         onClose={() => setCancelarTx(null)}
         onConfirm={confirmarCancelacion}
       />
+
+      {/* Modal parcelar en cuotas */}
+      {modal === 'parcelar' && parcelarTx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <Card className="w-full max-w-lg">
+            <div className="flex items-center justify-between mb-4">
+              <CardTitle>Parcelar en cuotas</CardTitle>
+              <button
+                onClick={() => {
+                  setModal(null);
+                  setParcelarTx(null);
+                }}
+                className="text-slate-400 hover:text-white"
+                aria-label="Cerrar"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-4">
+              <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-3 text-xs text-slate-400">
+                Monto total del contrato:{' '}
+                <span className="text-white font-semibold">
+                  {formatCurrency(parcelarTx.monto_acordado)}
+                </span>{' '}
+                <span className="text-xs text-slate-400">
+                  {(`pago único obligatorio si < $${monto_maximo_pago_unico.toLocaleString('es-AR')}`)}
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-sm text-slate-400 mb-1">
+                  Cantidad de cuotas / hitos (2 a 10)
+                </label>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setNumeroCuotas(String(Math.max(2, parseInt(numeroCuotas, 10) - 1 || 2)))
+                    }
+                  >
+                    -
+                  </Button>
+                  <input
+                    type="number"
+                    min={2}
+                    max={10}
+                    value={numeroCuotas}
+                    onChange={(e) => {
+                      const n = parseInt(e.target.value, 10);
+                      if (Number.isNaN(n)) {
+                        setNumeroCuotas('2');
+                        return;
+                      }
+                      setNumeroCuotas(String(Math.min(10, Math.max(2, n))));
+                    }}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-center focus:outline-none focus:border-cyan-500"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setNumeroCuotas(String(Math.min(10, parseInt(numeroCuotas, 10) + 1 || 3)))
+                    }
+                  >
+                    +
+                  </Button>
+                </div>
+                <p className="text-xs text-slate-500 mt-1">
+                  Valor estimado por cuota:{' '}
+                  {formatCurrency(
+                    Math.round(
+                      ((parcelarTx.monto_acordado as number) /
+                        parseInt(numeroCuotas, 10)) *
+                        100,
+                    ) / 100,
+                  )}
+                </p>
+              </div>
+
+              <p className="text-xs text-slate-400">
+                La cuota 1 vence el día de la creación del contrato; las
+                siguientes vencen cada 30 días. Cada hito funciona como un pago
+                de servicio único con su propia liberación de fondos.
+              </p>
+
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => {
+                    setModal(null);
+                    setParcelarTx(null);
+                  }}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  className="flex-1"
+                  onClick={enviarParcelar}
+                  disabled={!!accionando}
+                >
+                  {accionando ? (
+                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-4 h-4 mr-2" />
+                  )}
+                  Confirmar parcelado
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

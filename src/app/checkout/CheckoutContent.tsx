@@ -9,7 +9,7 @@ import api, { extractData, mensajeError } from '@/lib/api';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { iconoServicio } from '@/lib/iconos';
 import { CreditCard, Banknote, Shield, AlertCircle, Loader2, CheckCircle, ArrowLeft, XCircle } from 'lucide-react';
-import type { Transaccion } from '@/types';
+import type { Transaccion, HitoCuota } from '@/types';
 import { useStepTimer } from '@/hooks/useStepTimer';
 import { StepTimerCard } from '@/components/checkout/TimerDisplay';
 import { useFunnelAnalytics } from '@/hooks/useFunnelAnalytics';
@@ -51,6 +51,8 @@ interface PreferenciaCheckout {
   modo_simulacion?: boolean;
   transferencia?: { cbu?: string; alias?: string };
   id_transaccion?: string;
+  id_hito?: number;
+  numero_hito?: number;
   monto_total?: number;
   comision_porcentaje?: number;
   comision_monto?: number;
@@ -61,8 +63,11 @@ export function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const idTransaccion = searchParams.get('id_transaccion') || searchParams.get('id');
+  const idHitoParam = searchParams.get('id_hito');
+  const idHito = idHitoParam ? Number(idHitoParam) : undefined;
 
   const [transaccion, setTransaccion] = useState<Transaccion | null>(null);
+  const [hito, setHito] = useState<HitoCuota | null>(null);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,9 +108,19 @@ export function CheckoutContent() {
 
     const fetchTransaccion = async () => {
       try {
-        const res = await api.get(`/transacciones/${idTransaccion}`);
-        const data = extractData<Transaccion>(res);
+        const [resTx, resHito] = await Promise.all([
+          api.get(`/transacciones/${idTransaccion}`),
+          idHito ? api.get(`/hitos/${idHito}`) : Promise.resolve(null),
+        ]);
+        const data = extractData<Transaccion>(resTx);
         setTransaccion(data);
+        if (resHito) {
+          const dataHito = extractData<HitoCuota>(resHito);
+          if (dataHito.id_transaccion && dataHito.id_transaccion !== idTransaccion) {
+            setError('La cuota seleccionada no pertenece a esta transacción');
+          }
+          setHito(dataHito);
+        }
         await api.post('/metricas/paso', { id_transaccion: idTransaccion, paso: 3 });
       } catch {
         setError('Error al cargar la transacción');
@@ -114,7 +129,7 @@ export function CheckoutContent() {
       }
     };
     fetchTransaccion();
-  }, [idTransaccion]);
+  }, [idTransaccion, idHito]);
 
   useEffect(() => {
     const loadMercadoPago = async () => {
@@ -141,7 +156,10 @@ export function CheckoutContent() {
     if (!mpInstance || !checkoutContainerRef.current || !transaccion) return;
 
     try {
-      const res = await api.post('/pagos/crear-checkout-mercadopago', { id_transaccion: idTransaccion });
+      const res = await api.post('/pagos/crear-checkout-mercadopago', {
+        id_transaccion: idTransaccion,
+        ...(idHito ? { id_hito: idHito } : {}),
+      });
       const data = extractData<PreferenciaCheckout>(res);
       setPreferencia(data);
 
@@ -180,18 +198,27 @@ export function CheckoutContent() {
       trackError(3, e instanceof Error ? e.message : 'Error desconocido');
       setError('Error al iniciar el pago');
     }
-  }, [idTransaccion, mpInstance, transaccion, trackPasoCompletado, trackError]);
+  }, [idTransaccion, idHito, mpInstance, transaccion, trackPasoCompletado, trackError]);
+
+  const cuotaYaAbonada = !!hito?.pagado || !!hito?.fecha_liberacion;
+  const puedePagar =
+    !cuotaYaAbonada &&
+    (transaccion?.estado === 'en_proceso' ||
+      (!!idHito && transaccion?.estado === 'en_custodia'));
 
   useEffect(() => {
-    if (mpInstance && checkoutContainerRef.current && !checkoutRendered && transaccion?.estado === 'en_proceso') {
+    if (mpInstance && checkoutContainerRef.current && !checkoutRendered && puedePagar) {
       renderCheckout();
     }
-  }, [mpInstance, transaccion, checkoutRendered, renderCheckout]);
+  }, [mpInstance, puedePagar, checkoutRendered, renderCheckout]);
 
   const simularPago = async () => {
     setProcessing(true);
     try {
-      await api.post('/pagos/checkout/simular', { id_transaccion: idTransaccion });
+      await api.post('/pagos/checkout/simular', {
+        id_transaccion: idTransaccion,
+        ...(idHito ? { id_hito: idHito } : {}),
+      });
       trackPasoCompletado(3, { evento: 'pago_simulado' });
       handlePagoExitoso();
     } catch (e) {
@@ -266,9 +293,12 @@ export function CheckoutContent() {
 
   if (!transaccion) return null;
 
-  const comision = transaccion.comision_monto || (transaccion.monto_acordado * transaccion.comision_porcentaje / 100);
-  // El cliente paga el monto acordado; la retención se deduce del pago al proveedor
-  const total = transaccion.monto_acordado;
+  // El cliente paga el monto acordado (o el de la cuota); la retención se
+  // deduce del pago al proveedor
+  const total = hito ? Number(hito.monto) : Number(transaccion.monto_acordado);
+  const comision = hito
+    ? total * Number(transaccion.comision_porcentaje ?? 8) / 100
+    : (transaccion.comision_monto || (total * transaccion.comision_porcentaje / 100));
   const netoProveedor = Math.max(total - comision, 0);
 
   return (
@@ -352,10 +382,36 @@ export function CheckoutContent() {
               </div>
             </Card>
 
-            {transaccion.estado === 'en_proceso' ? (
+            {cuotaYaAbonada && (
+              <Card>
+                <div className="flex items-start gap-3">
+                  <CheckCircle className="w-6 h-6 text-green-400 flex-shrink-0" />
+                  <div>
+                    <CardTitle>Cuota ya abonada</CardTitle>
+                    <p className="text-sm text-slate-400 mt-1">
+                      La cuota {hito?.numero_hito ? `#${hito.numero_hito}` : ''} de esta
+                      operación ya tiene un pago registrado. Podés volver a la lista de
+                      cuotas para abonar la siguiente.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  onClick={() => router.push('/dashboard/transacciones')}
+                  className="w-full mt-4"
+                  variant="secondary"
+                >
+                  <ArrowLeft className="w-4 h-4 mr-2" />
+                  Volver a mis transacciones
+                </Button>
+              </Card>
+            )}
+
+            {puedePagar ? (
             <>
             <Card>
-              <CardTitle>Método de Pago</CardTitle>
+              <CardTitle>
+                {hito ? `Pago de cuota #${hito.numero_hito}` : 'Método de Pago'}
+              </CardTitle>
               <div className="grid grid-cols-2 gap-4 mt-4">
                 <button
                   onClick={() => {
@@ -436,6 +492,7 @@ export function CheckoutContent() {
                         trackPasoCompletado(3, { metodo_pago: 'transferencia', evento: 'generar_datos_transferencia' });
                         const res = await api.post('/pagos/crear-checkout-mercadopago', { 
                           id_transaccion: idTransaccion,
+                          ...(idHito ? { id_hito: idHito } : {}),
                           metodo: 'transferencia'
                         });
                         const data = extractData<PreferenciaCheckout>(res);
@@ -550,8 +607,10 @@ export function CheckoutContent() {
               )}
               <div className="mt-4 space-y-3">
                 <div className="flex justify-between text-sm">
-                  <span className="text-slate-400">Servicio</span>
-                  <span className="text-white">{formatCurrency(transaccion.monto_acordado)}</span>
+                  <span className="text-slate-400">
+                    {hito ? `Cuota #${hito.numero_hito}` : 'Servicio'}
+                  </span>
+                  <span className="text-white">{formatCurrency(total)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-slate-400">
