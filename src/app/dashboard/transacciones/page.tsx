@@ -7,7 +7,7 @@ import { Card, CardTitle } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Tooltip, { TOOLTIP_COMIENZO } from '@/components/ui/Tooltip';
 import api, { extractData } from '@/lib/api';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
 import { useConfigPublica } from '@/hooks/useConfigPublica';
 import {
@@ -108,6 +108,14 @@ export default function TransaccionesPage() {
     };
     void inicio();
   }, [fetchTransacciones]);
+
+  useEffect(() => {
+    if (loading) return;
+    const hash = window.location.hash;
+    if (!hash) return;
+    const el = document.getElementById(hash.slice(1));
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [loading, transacciones]);
 
   const accion = async (
     id: string,
@@ -219,6 +227,24 @@ export default function TransaccionesPage() {
     return t.estado === filtro;
   });
 
+  /** Servicios en custodia donde el usuario todavía no notificó el comienzo. */
+  const pendientesInicio = transacciones.filter((t) => {
+    if (
+      t.estado !== 'en_custodia' ||
+      t.fecha_fin_servicio ||
+      t.fecha_inicio_servicio_at
+    ) {
+      return false;
+    }
+    if (user && t.id_cliente === user.id_usuario) {
+      return !t.fecha_inicio_servicio_cliente;
+    }
+    if (user && t.id_proveedor === user.id_usuario) {
+      return !t.fecha_inicio_servicio_proveedor;
+    }
+    return false;
+  });
+
   const ocupado = (id: string) => accionando !== null && accionando.startsWith(id);
 
   return (
@@ -229,6 +255,71 @@ export default function TransaccionesPage() {
           Ofertas, pagos en custodia y conformidad del servicio
         </p>
       </div>
+
+      {pendientesInicio.length > 0 && (
+        <Card className="mb-6 border-cyan-500/50 bg-gradient-to-r from-cyan-500/15 via-blue-500/10 to-transparent">
+          <div className="p-4 sm:p-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-cyan-400/50 bg-cyan-500/20">
+                <Handshake className="h-6 w-6 text-cyan-300" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  ¿Comenzó el servicio?
+                </h2>
+                <p className="text-sm text-slate-300">
+                  Notificá el inicio para activar el anticipo del 30%. Cuando
+                  ambas partes lo notifiquen empieza el conteo de 72 horas.
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 space-y-2">
+              {pendientesInicio.map((t) => {
+                const busy = ocupado(t.id_transaccion);
+                return (
+                  <div
+                    key={t.id_transaccion}
+                    className="flex flex-col gap-2 rounded-lg border border-slate-700/70 bg-slate-900/50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-white">
+                        {t.servicio?.nombre || 'Servicio'}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        {formatCurrency(t.monto_acordado)}
+                        {t.hitos?.length
+                          ? ` · ${t.hitos.length} cuotas`
+                          : ''}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        accion(
+                          t.id_transaccion,
+                          'post',
+                          `/transacciones/${t.id_transaccion}/inicio-servicio`,
+                          undefined,
+                          'Comenzó el Servicio notificado. Cuando ambas partes confirmen, inicia el conteo para la liberación anticipada del 30% (servicios mayores a 3 días).',
+                        )
+                      }
+                      className="shrink-0 bg-gradient-to-r from-cyan-500 to-blue-600 font-bold text-white shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:from-cyan-400 hover:to-blue-500"
+                    >
+                      {busy ? (
+                        <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Handshake className="mr-1 h-4 w-4" />
+                      )}
+                      Comenzó el Servicio
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </Card>
+      )}
 
       {transacciones.some((t) => t.estado === 'en_custodia') && (
         <Card className="mb-6">
@@ -331,8 +422,18 @@ export default function TransaccionesPage() {
                   liberacionAnticipadaEstimada
                 : false;
 
+            const mostrarEstadoInicio =
+              (t.estado === 'en_custodia' && !t.fecha_fin_servicio) ||
+              !!t.fecha_inicio_servicio_cliente ||
+              !!t.fecha_inicio_servicio_proveedor ||
+              !!t.fecha_inicio_servicio_at;
+
             return (
-              <Card key={t.id_transaccion}>
+              <Card
+                key={t.id_transaccion}
+                id={`tx-${t.id_transaccion}`}
+                className="scroll-mt-24"
+              >
                 <div className="flex items-center gap-4">
                   <div className={`p-3 rounded-lg ${estadoColors[t.estado] || 'text-slate-400 bg-slate-700/50'}`}>
                     <Icon className="w-5 h-5" />
@@ -459,6 +560,130 @@ export default function TransaccionesPage() {
                   </span>
                 </div>
 
+                {mostrarEstadoInicio && (
+                  <div className="mt-4 rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-white">
+                        Estado del inicio del servicio
+                      </p>
+                      {inicioConfirmado ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-green-400/30 bg-green-400/10 px-2 py-0.5 text-xs text-green-300">
+                          <CheckCircle className="h-3.5 w-3.5" />
+                          Inicio confirmado
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-yellow-400/30 bg-yellow-400/10 px-2 py-0.5 text-xs text-yellow-300">
+                          <Clock className="h-3.5 w-3.5" />
+                          Esperando confirmación
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                      <div className="flex items-start gap-2 rounded-lg bg-slate-800/60 px-3 py-2">
+                        {t.fecha_inicio_servicio_cliente ? (
+                          <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-green-400" />
+                        ) : (
+                          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-yellow-400" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-slate-300">
+                            Cliente
+                          </p>
+                          {t.fecha_inicio_servicio_cliente ? (
+                            <>
+                              <p className="text-sm text-white">
+                                Confirmó el comienzo
+                              </p>
+                              <p className="text-xs text-slate-400">
+                                {formatDateTime(
+                                  t.fecha_inicio_servicio_cliente,
+                                )}
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-sm text-slate-400">
+                              Todavía no notificó
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2 rounded-lg bg-slate-800/60 px-3 py-2">
+                        {t.fecha_inicio_servicio_proveedor ? (
+                          <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-green-400" />
+                        ) : (
+                          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-yellow-400" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-slate-300">
+                            Proveedor
+                          </p>
+                          {t.fecha_inicio_servicio_proveedor ? (
+                            <>
+                              <p className="text-sm text-white">
+                                Confirmó el comienzo
+                              </p>
+                              <p className="text-xs text-slate-400">
+                                {formatDateTime(
+                                  t.fecha_inicio_servicio_proveedor,
+                                )}
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-sm text-slate-400">
+                              Todavía no notificó
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {inicioConfirmado && t.fecha_inicio_servicio_at && (
+                      <p className="mt-3 text-xs text-cyan-300">
+                        Inicio efectivo: {formatDateTime(t.fecha_inicio_servicio_at)}
+                      </p>
+                    )}
+                    {t.estado === 'en_custodia' &&
+                      !t.fecha_fin_servicio &&
+                      !yaNotifiqueInicio &&
+                      (esCliente || esProveedor) && (
+                        <div className="mt-3">
+                          <Tooltip texto={TOOLTIP_COMIENZO}>
+                            <Button
+                              size="sm"
+                              disabled={busy}
+                              onClick={() =>
+                                accion(
+                                  t.id_transaccion,
+                                  'post',
+                                  `/transacciones/${t.id_transaccion}/inicio-servicio`,
+                                  undefined,
+                                  'Comienzo notificado. Cuando ambas partes confirmen, inicia el conteo para la liberación anticipada del 30% (servicios mayores a 3 días).',
+                                )
+                              }
+                            >
+                              {busy ? (
+                                <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+                              ) : (
+                                <Handshake className="mr-1 h-4 w-4" />
+                              )}
+                              {inicioSinConfirmar
+                                ? 'Confirmar comienzo del servicio'
+                                : 'Notificar comienzo del servicio'}
+                            </Button>
+                          </Tooltip>
+                        </div>
+                      )}
+                    {t.estado === 'en_custodia' &&
+                      !t.fecha_fin_servicio &&
+                      inicioSinConfirmar &&
+                      yaNotifiqueInicio && (
+                        <p className="mt-3 text-xs text-slate-400">
+                          Comienzo notificado — esperando la confirmación de la
+                          otra parte…
+                        </p>
+                      )}
+                  </div>
+                )}
+
                 {/* Acciones según estado y rol */}
                 <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-700/60">
                   {t.estado === 'pendiente' && esProveedor && (
@@ -513,10 +738,19 @@ export default function TransaccionesPage() {
                       <Button
                         size="sm"
                         disabled={busy}
-                        onClick={() => router.push(`/checkout?id_transaccion=${t.id_transaccion}`)}
+                        onClick={() => {
+                          const cuota = t.hitos?.find(
+                            (h) => !h.pagado && !h.fecha_liberacion,
+                          );
+                          router.push(
+                            cuota
+                              ? `/checkout?id_transaccion=${t.id_transaccion}&id_hito=${cuota.id_hito}`
+                              : `/checkout?id_transaccion=${t.id_transaccion}`,
+                          );
+                        }}
                       >
                         <CreditCard className="w-4 h-4 mr-1" />
-                        Pagar con custodia
+                        {t.hitos?.length ? 'Pagar cuota' : 'Pagar con custodia'}
                       </Button>
                       <Button
                         size="sm"
@@ -561,42 +795,6 @@ export default function TransaccionesPage() {
                       )}
                     </>
                   )}
-
-                  {t.estado === 'en_custodia' &&
-                    !t.fecha_fin_servicio &&
-                    !yaNotifiqueInicio &&
-                    (esCliente || esProveedor) && (
-                      <Tooltip texto={TOOLTIP_COMIENZO}>
-                        <Button
-                          size="sm"
-                          disabled={busy}
-                          onClick={() =>
-                            accion(
-                              t.id_transaccion,
-                              'post',
-                              `/transacciones/${t.id_transaccion}/inicio-servicio`,
-                              undefined,
-                              'Comienzo notificado. Cuando ambas partes confirmen, inicia el conteo para la liberación anticipada del 30% (servicios mayores a 3 días).',
-                            )
-                          }
-                        >
-                          {busy ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Handshake className="w-4 h-4 mr-1" />}
-                          {inicioSinConfirmar
-                            ? 'Confirmar comienzo del servicio'
-                            : 'Notificar comienzo del servicio'}
-                        </Button>
-                      </Tooltip>
-                    )}
-
-                  {t.estado === 'en_custodia' &&
-                    !t.fecha_fin_servicio &&
-                    inicioSinConfirmar &&
-                    yaNotifiqueInicio && (
-                      <span className="text-xs text-slate-400 self-center">
-                        Comienzo notificado — esperando la confirmación de la
-                        otra parte…
-                      </span>
-                    )}
 
                   {t.estado === 'en_custodia' &&
                     inicioConfirmado &&

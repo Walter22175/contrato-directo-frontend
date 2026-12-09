@@ -8,13 +8,13 @@ import { useNotificationStore } from '@/store/notifications';
 import { useUiStore } from '@/store/ui';
 import { useNotificationsSocket } from '@/hooks/useNotificationsSocket';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Menu, Search, Bell, User, LogOut, ChevronDown, Check, X, Box, Lightbulb, Briefcase, Loader2, ShoppingCart, ShieldCheck } from 'lucide-react';
+import { Menu, Search, Bell, User, LogOut, ChevronDown, Check, X, Box, Lightbulb, Briefcase, Loader2, ShoppingCart, ShieldCheck, Megaphone, Handshake } from 'lucide-react';
 import Image from 'next/image';
 import Button from '@/components/ui/Button';
 import api, { extractData } from '@/lib/api';
 import { iconoCategoria } from '@/lib/iconos';
 import { cn } from '@/lib/utils';
-import type { CanalComunicacion, Promocion } from '@/types';
+import type { CanalComunicacion, Promocion, Transaccion } from '@/types';
 
 function formatRelativeTime(dateStr: string): string {
   const now = new Date();
@@ -83,6 +83,81 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
   const headerRef = useRef<HTMLElement>(null);
   const [contextoActivo, setContextoActivo] = useState<string | null>(null);
   const [cambiandoContexto, setCambiandoContexto] = useState(false);
+
+  // Inicio de servicio pendientes (para el ícono 📯 con contador)
+  const [inicioServicioPendientes, setInicioServicioPendientes] = useState<Transaccion[]>([]);
+  const [inicioServicioOpen, setInicioServicioOpen] = useState(false);
+  const [inicioServicioMsg, setInicioServicioMsg] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
+  const inicioServicioRef = useRef<HTMLDivElement>(null);
+
+  const fetchInicioServicioPendientes = useCallback(async () => {
+    if (!isAuthenticated || !user?.id_usuario) {
+      setInicioServicioPendientes([]);
+      return;
+    }
+    try {
+      const res = await api.get('/transacciones');
+      const raw = extractData<Transaccion[] | { data: Transaccion[] } | null>(res);
+      const lista = Array.isArray(raw) ? raw : raw?.data || [];
+      setInicioServicioPendientes(
+        lista.filter((t) => {
+          if (
+            t.estado !== 'en_custodia' ||
+            t.fecha_fin_servicio ||
+            t.fecha_inicio_servicio_at
+          ) {
+            return false;
+          }
+          if (t.id_cliente === user.id_usuario) {
+            return !t.fecha_inicio_servicio_cliente;
+          }
+          if (t.id_proveedor === user.id_usuario) {
+            return !t.fecha_inicio_servicio_proveedor;
+          }
+          return false;
+        }),
+      );
+    } catch {
+      setInicioServicioPendientes([]);
+    }
+  }, [isAuthenticated, user]);
+
+  useEffect(() => {
+    void fetchInicioServicioPendientes();
+    const id = setInterval(() => void fetchInicioServicioPendientes(), 30000);
+    return () => clearInterval(id);
+  }, [fetchInicioServicioPendientes]);
+
+  const inicioServicioContador = inicioServicioPendientes.length;
+
+  const handleInicioServicioClick = async () => {
+    if (!inicioServicioOpen) {
+      await fetchInicioServicioPendientes();
+    }
+    setInicioServicioOpen(!inicioServicioOpen);
+    setNotifOpen(false);
+    setCartOpen(false);
+  };
+
+  const handleInicioServicioItemClick = (t: Transaccion) => {
+    setInicioServicioOpen(false);
+    router.push(`/dashboard/transacciones#tx-${t.id_transaccion}`);
+  };
+
+  const notificarInicioServicio = async (t: Transaccion) => {
+    try {
+      await api.post(`/transacciones/${t.id_transaccion}/inicio-servicio`);
+      await fetchInicioServicioPendientes();
+      setInicioServicioMsg({
+        tipo: 'ok',
+        texto: `Comienzo notificado para "${t.servicio?.nombre || 'el servicio'}". Cuando ambas partes confirmen, inicia el conteo del 30%.`,
+      });
+      setTimeout(() => setInicioServicioMsg(null), 5000);
+    } catch {
+      setInicioServicioMsg({ tipo: 'error', texto: 'No se pudo notificar el comienzo.' });
+      setTimeout(() => setInicioServicioMsg(null), 5000);
+    }
+  };
 
   const alternarBlacklight = () => {
     useUiStore.getState().alternarBlacklight();
@@ -371,7 +446,10 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
     setCartCanales((prev) =>
       prev.map((c) => (c.id_canal === canal.id_canal ? { ...c, mensajes_sin_leer: 0 } : c)),
     );
-    void api.post(`/mensajeria/canales/${canal.id_canal}/leer`).catch(() => {});
+    void api
+      .post(`/mensajeria/canales/${canal.id_canal}/leer`)
+      .then(() => window.dispatchEvent(new Event('mensajeria:leidos')))
+      .catch(() => {});
     router.push(`/mensajeria?canal=${canal.id_canal}`);
   };
 
@@ -387,14 +465,67 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
     router.refresh();
   };
 
+  const resolverCanalNotificacion = async (
+    notif: typeof notificaciones[0],
+  ): Promise<number | null> => {
+    try {
+      const res = await api.get('/mensajeria/canales');
+      const data = extractData<
+        { data?: CanalComunicacion[] } | CanalComunicacion[] | null
+      >(res);
+      const lista = Array.isArray(data) ? data : data?.data || [];
+      const sinLeer = lista.filter((c) => (c.mensajes_sin_leer ?? 0) > 0);
+      if (sinLeer.length === 0) return null;
+      const fechaNotif = new Date(notif.fecha_envio).getTime();
+      sinLeer.sort((a, b) => {
+        const fa = a.ultimo_mensaje?.fecha_envio
+          ? new Date(a.ultimo_mensaje.fecha_envio).getTime()
+          : 0;
+        const fb = b.ultimo_mensaje?.fecha_envio
+          ? new Date(b.ultimo_mensaje.fecha_envio).getTime()
+          : 0;
+        return Math.abs(fa - fechaNotif) - Math.abs(fb - fechaNotif);
+      });
+      return sinLeer[0].id_canal;
+    } catch {
+      return null;
+    }
+  };
+
   const handleNotifItemClick = async (notif: typeof notificaciones[0]) => {
     if (!notif.leida) {
       await marcarTodasLeidas();
     }
     setNotifOpen(false);
-    if (notif.id_ticket) {
+    const evento = (notif.evento || '').toLowerCase();
+    if (evento.includes('inicio_servicio')) {
+      router.push('/dashboard/inicio-servicio');
+    } else if (
+      notif.id_canal ||
+      evento.includes('mensaje') ||
+      evento.includes('message')
+    ) {
+      const idCanal =
+        notif.id_canal != null
+          ? Number(notif.id_canal)
+          : await resolverCanalNotificacion(notif);
+      if (idCanal != null) {
+        setCartCanales((prev) =>
+          prev.map((c) =>
+            c.id_canal === idCanal ? { ...c, mensajes_sin_leer: 0 } : c,
+          ),
+        );
+        void api
+          .post(`/mensajeria/canales/${idCanal}/leer`)
+          .then(() => window.dispatchEvent(new Event('mensajeria:leidos')))
+          .catch(() => {});
+        router.push(`/mensajeria?canal=${idCanal}`);
+      } else {
+        router.push('/mensajeria');
+      }
+    } else if (notif.id_ticket) {
       router.push(`/dashboard/tickets/${notif.id_ticket}`);
-    } else if ((notif.evento || '').toLowerCase().includes('ticket')) {
+    } else if (evento.includes('ticket')) {
       router.push('/dashboard/tickets');
     } else {
       router.push('/dashboard/notificaciones');
@@ -819,6 +950,116 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                         className="block border-t border-inkline-violet/60 px-4 py-3 text-center text-sm text-cyan-300 hover:bg-white/5"
                       >
                         Ir a mensajería
+                      </Link>
+                    </div>
+                  )}
+                </div>
+
+                {/* Inicio de servicio pendiente (📯) */}
+                <div className="relative" ref={inicioServicioRef}>
+                  <button
+                    onClick={handleInicioServicioClick}
+                    className="relative text-quartz-lavender transition-colors hover:text-white"
+                    aria-label="Comienzo de servicio pendiente"
+                  >
+                    <Megaphone className="w-5 h-5" />
+                    {inicioServicioContador > 0 && (
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-cyan-500 px-1 text-[10px] text-black font-bold">
+                        {inicioServicioContador > 99 ? '99+' : inicioServicioContador}
+                      </span>
+                    )}
+                  </button>
+
+                  {inicioServicioOpen && (
+                    <div className="absolute right-0 mt-3 w-80 overflow-hidden rounded-[28px] border border-inkline-violet bg-deep-indigo shadow-2xl shadow-black/50">
+                      <div className="flex items-center justify-between border-b border-inkline-violet/60 px-4 py-3">
+                        <span className="text-sm font-normal text-pure-white">
+                          Comienzo de servicio
+                        </span>
+                        {inicioServicioContador > 0 && (
+                          <button
+                            onClick={() => {
+                              void fetchInicioServicioPendientes();
+                              setInicioServicioOpen(false);
+                            }}
+                            className="flex items-center gap-1 text-xs text-cyan-300 hover:text-white"
+                          >
+                            <Check className="w-3 h-3" />
+                            Refrescar
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-80 overflow-y-auto">
+                        {inicioServicioMsg && (
+                          <div
+                            className={`text-sm rounded-lg border px-4 py-3 mb-3 ${
+                              inicioServicioMsg.tipo === 'ok'
+                                ? 'text-green-400 bg-green-400/10 border-green-400/20'
+                                : 'text-red-400 bg-red-400/10 border-red-400/20'
+                            }`}
+                            role="status"
+                          >
+                            {inicioServicioMsg.texto}
+                          </div>
+                        )}
+                        {inicioServicioPendientes.length === 0 ? (
+                          <div className="px-4 py-8 text-center text-sm text-mist-lilac">
+                            No hay servicios pendientes de notificar el comienzo
+                          </div>
+                        ) : (
+                          inicioServicioPendientes.map((t) => (
+                            <div
+                              key={t.id_transaccion}
+                              className="flex items-center gap-2 border-b border-inkline-violet/40 px-4 py-3 transition-colors hover:bg-white/5 bg-white/[0.03]"
+                            >
+                              <button
+                                onClick={() => handleInicioServicioItemClick(t)}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="flex items-start gap-3">
+                                  <div className="mt-2 h-2 w-2 flex-shrink-0 rounded-full bg-cyan-500" />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-normal text-pure-white">
+                                      {t.servicio?.nombre || 'Servicio sin nombre'}
+                                    </p>
+                                    <p className="truncate text-xs text-mist-lilac">
+                                      Transacción #{t.id_transaccion.slice(0, 8)}
+                                    </p>
+                                    <p className="mt-1 text-xs text-slate-600">
+                                      Monto:{' '}
+                                      <span className="text-white">
+                                        {Number(t.monto_acordado).toLocaleString(
+                                          'es-AR',
+                                          { style: 'currency', currency: 'ARS' },
+                                        )}
+                                      </span>
+                                    </p>
+                                    <p className="mt-1 text-xs font-semibold text-cyan-300">
+                                      Ver estado en Mis Transacciones
+                                    </p>
+                                  </div>
+                                  <Handshake className="w-4 h-4 text-cyan-400 mt-0.5 shrink-0" />
+                                </div>
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void notificarInicioServicio(t);
+                                }}
+                                className="shrink-0 rounded-full border border-cyan-400/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/25"
+                              >
+                                Notificar
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                      <Link
+                        href="/dashboard/inicio-servicio"
+                        onClick={() => setInicioServicioOpen(false)}
+                        className="block border-t border-inkline-violet/60 px-4 py-3 text-center text-sm text-cyan-300 hover:bg-white/5"
+                      >
+                        Ver panel de inicio de servicio
                       </Link>
                     </div>
                   )}

@@ -163,6 +163,9 @@ export interface HitoCuota {
   fecha_conformidad?: string | null;
   fecha_liberacion?: string | null;
   monto_liberado?: number | null;
+  monto_anticipo?: number | null;
+  comision_anticipo?: number | null;
+  fecha_anticipo?: string | null;
   pagado?: boolean;
   estado_pago?: string | null;
 }
@@ -875,6 +878,7 @@ export interface CanalComunicacion {
   presupuesto_enviado_por?: string | null;
   presupuesto_aceptado_en?: string | null;
   presupuesto_ajuste?: boolean;
+  presupuesto_numero_cuotas?: number | null;
   servicio?: { id_servicio: number; nombre?: string } | null;
   valor_publicado?: {
     monto: number;

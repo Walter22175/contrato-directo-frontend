@@ -15,9 +15,9 @@ import { useConfigPublica } from '@/hooks/useConfigPublica';
 import {
   MessageSquare, Send, Plus, ArrowLeft, Clock, User,
   DollarSign, Check, CheckCheck, Loader2, X, Lock, BadgeCheck, Wallet,
-  FileText, PenLine, Eye
+  FileText, PenLine, Eye, Handshake
 } from 'lucide-react';
-import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto, Contrato, HitoCuota } from '@/types';
+import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto, Contrato, HitoCuota, Transaccion } from '@/types';
 
 const UNIDADES_MEDIDA: { valor: string; etiqueta: string }[] = [
   { valor: 'hora', etiqueta: 'Por Hora' },
@@ -64,6 +64,7 @@ export default function MensajeriaPage() {
   const [descripcionPresupuesto, setDescripcionPresupuesto] = useState('');
   const [numeroCuotasPresupuesto, setNumeroCuotasPresupuesto] = useState('2');
   const [enviandoPresupuesto, setEnviandoPresupuesto] = useState(false);
+  const [iniciandoServicio, setIniciandoServicio] = useState<string | null>(null);
   const [confirmandoEnvioPresupuesto, setConfirmandoEnvioPresupuesto] = useState(false);
   const [pagando, setPagando] = useState(false);
   const [presupuestos, setPresupuestos] = useState<Presupuesto[]>([]);
@@ -71,6 +72,19 @@ export default function MensajeriaPage() {
   // Acuerdo digital para presupuestos que superan el tope de Servicio Express
   const [contratoAcuerdo, setContratoAcuerdo] = useState<Contrato | null>(null);
   const [cuotasCanal, setCuotasCanal] = useState<HitoCuota[]>([]);
+  // Cuotas calculadas al instante mientras el proveedor configura el presupuesto
+  const cuotasPresupuesto = useMemo(() => {
+    const monto = parseFloat(montoPresupuesto);
+    const n = parseInt(numeroCuotasPresupuesto, 10);
+    if (!monto || monto <= 0 || !n || n < 2) return [];
+    const base = new Date();
+    const montoCuota = Math.round((monto / n) * 100) / 100;
+    return Array.from({ length: n }, (_, i) => ({
+      numero: i + 1,
+      fecha: new Date(base.getTime() + i * 30 * 24 * 60 * 60 * 1000),
+      monto: montoCuota,
+    }));
+  }, [montoPresupuesto, numeroCuotasPresupuesto]);
   const [cargandoContrato, setCargandoContrato] = useState(false);
   const [modalAcuerdoAbierto, setModalAcuerdoAbierto] = useState(false);
   const [confirmandoFirma, setConfirmandoFirma] = useState(false);
@@ -226,6 +240,7 @@ export default function MensajeriaPage() {
     );
     setMensajes((prev) => prev.map((m) => (m.id_canal === idCanal && sinLeer.some((s) => s.id_mensaje === m.id_mensaje) ? { ...m, leido: true } : m)));
     setCanales((prev) => prev.map((c) => (c.id_canal === idCanal ? { ...c, mensajes_sin_leer: 0 } : c)));
+    window.dispatchEvent(new Event('mensajeria:leidos'));
   };
 
   // Al salir de la página se marcan como leídos los mensajes del canal abierto
@@ -284,6 +299,13 @@ export default function MensajeriaPage() {
     }
   }, [cargarContrato, cargarHitos]);
 
+  // Mantener las cuotas/hitos sincronizadas con la transacción del canal abierto
+  useEffect(() => {
+    if (selectedCanal?.id_transaccion) {
+      void cargarHitos(selectedCanal.id_transaccion);
+    }
+  }, [selectedCanal?.id_transaccion, cargarHitos]);
+
   useEffect(() => {
     const nueva = notificaciones[0];
     // nuevo_mensaje: mensajes de canales de consulta. internal.message: mensajes
@@ -334,7 +356,10 @@ export default function MensajeriaPage() {
       setCanales((prev) =>
         prev.map((c) => (c.id_canal === canal.id_canal ? { ...c, mensajes_sin_leer: 0 } : c)),
       );
-      void api.post(`/mensajeria/canales/${canal.id_canal}/leer`).catch(() => {});
+      void api
+        .post(`/mensajeria/canales/${canal.id_canal}/leer`)
+        .then(() => window.dispatchEvent(new Event('mensajeria:leidos')))
+        .catch(() => {});
     }
   };
 
@@ -472,6 +497,9 @@ export default function MensajeriaPage() {
           ...(descripcionPresupuesto.trim()
             ? { descripcion: descripcionPresupuesto.trim() }
             : {}),
+          ...(montoNum >= topePagoUnico
+            ? { numero_cuotas: parseInt(numeroCuotasPresupuesto, 10) }
+            : {}),
         },
         { responseType: 'blob' },
       );
@@ -577,9 +605,32 @@ export default function MensajeriaPage() {
     }
   };
 
+  /** Notifica el comienzo del servicio (activa la lógica del anticipo del 30%). */
+  const notificarInicioServicio = async (t: Transaccion | null | undefined) => {
+    if (!t?.id_transaccion) return;
+    setIniciandoServicio(t.id_transaccion);
+    try {
+      await api.post(`/transacciones/${t.id_transaccion}/inicio-servicio`);
+      void cargarContrato(t.id_transaccion);
+      void cargarHitos(t.id_transaccion);
+      if (selectedCanal?.id_canal) {
+        await refrescarCanal(selectedCanal.id_canal);
+      }
+    } catch (e: unknown) {
+      setError(mensajeError(e, 'No se pudo notificar el comienzo del servicio.'));
+    } finally {
+      setIniciandoServicio(null);
+    }
+  };
+
   /** Lleva al checkout de una cuota puntual (o de la primera pendiente). */
-  const irAPagarCuota = (idHito?: number) => {
+  const irAPagarCuota = async (idHito?: number) => {
     if (!selectedCanal?.id_transaccion) return;
+    // Si no hay cuotas cargadas aún (p. ej. transacción recién creada),
+    // las recuperamos antes de decidir el id_hito a pagar.
+    if (cuotasCanal.length === 0) {
+      await cargarHitos(selectedCanal.id_transaccion);
+    }
     const cuota =
       idHito != null
         ? cuotasCanal.find((h) => h.id_hito === idHito)
@@ -599,7 +650,7 @@ export default function MensajeriaPage() {
       return;
     }
     if (selectedCanal.id_transaccion && contratoAcuerdo?.estado === 'firmado') {
-      irAPagarCuota();
+      await irAPagarCuota();
       return;
     }
     await iniciarFirmaYPago(idPresupuesto);
@@ -757,6 +808,25 @@ export default function MensajeriaPage() {
     !!selectedCanal?.id_transaccion &&
     ['pendiente', 'en_proceso'].includes(transaccionCanal?.estado ?? '') &&
     !operacionCancelada;
+
+  const esClienteDelCanal = !!user && selectedCanal?.id_cliente === user.id_usuario;
+  const yaNotifiqueInicioCanal = esProveedorDelCanal
+    ? !!transaccionCanal?.fecha_inicio_servicio_proveedor
+    : esClienteDelCanal
+      ? !!transaccionCanal?.fecha_inicio_servicio_cliente
+      : false;
+  const otroNotificoInicioCanal = esProveedorDelCanal
+    ? !!transaccionCanal?.fecha_inicio_servicio_cliente
+    : esClienteDelCanal
+      ? !!transaccionCanal?.fecha_inicio_servicio_proveedor
+      : false;
+  const puedeNotificarInicioCanal =
+    !!selectedCanal?.id_transaccion &&
+    transaccionCanal?.estado === 'en_custodia' &&
+    !transaccionCanal?.fecha_fin_servicio &&
+    !transaccionCanal?.fecha_inicio_servicio_at &&
+    !yaNotifiqueInicioCanal &&
+    (esClienteDelCanal || esProveedorDelCanal);
 
   const etiquetaUnidad = (valor?: string | null) => {
     if (!valor) return '';
@@ -1179,6 +1249,92 @@ export default function MensajeriaPage() {
                       <p className="text-slate-500">Monto</p>
                       <p className="text-white font-semibold">{textoMonto(selectedCanal)}</p>
                     </div>
+                    {cuotasCanal.length > 0 && (
+                      <div className="mt-2">
+                        <p className="text-xs font-semibold text-slate-300 mb-1">
+                          Cronograma de cuotas ({cuotasCanal.length})
+                        </p>
+                        <table className="w-full text-xs border-collapse mb-2">
+                          <thead>
+                            <tr className="text-slate-400">
+                              <th className="text-left pb-1">N° Cuota</th>
+                              <th className="text-right pb-1 pr-4">
+                                Valor aproximado
+                              </th>
+                              <th className="text-left pb-1 pl-4">Vencimiento</th>
+                              <th className="text-left pb-1 pl-4">Estado</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {cuotasCanal.map((h) => (
+                              <tr
+                                key={h.id_hito}
+                                className="border-t border-slate-700/40"
+                              >
+                                <td className="py-1 text-slate-300">
+                                  {h.numero_hito}
+                                </td>
+                                <td className="py-1 whitespace-nowrap pr-4 text-right text-white">
+                                  {formatCurrency(Number(h.monto))}
+                                </td>
+                                <td className="py-1 whitespace-nowrap pl-4 text-slate-300">
+                                  {h.fecha_limite ? formatDate(h.fecha_limite) : '—'}
+                                </td>
+                                <td className="py-1 pl-4 text-slate-300">
+                                  {h.estado.replace('_', ' ')}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        <p className="text-xs text-slate-500">
+                          Al pagar se abona la cuota 1 ({formatCurrency(
+                            Number(cuotasCanal[0]?.monto || 0),
+                          )}); las siguientes se abonan al vencer.
+                        </p>
+                      </div>
+                    )}
+                    {cuotasCanal.length === 0 &&
+                      selectedCanal.presupuesto_numero_cuotas &&
+                      selectedCanal.presupuesto_monto &&
+                      parseFloat(selectedCanal.presupuesto_monto) >= topePagoUnico && (
+                        <div className="mt-2">
+                          <p className="text-xs font-semibold text-slate-300 mb-1">
+                            Cronograma de cuotas (
+                            {selectedCanal.presupuesto_numero_cuotas})
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            Se abonará la cuota 1 al firmar y pagar.
+                          </p>
+                        </div>
+                      )}
+                      {contratoAcuerdo?.transaccion?.estado === 'en_custodia' &&
+                        !contratoAcuerdo?.transaccion?.fecha_inicio_servicio_at &&
+                        !yaNotifiqueInicioCanal && (
+                          <div className="mt-3">
+                            <p className="text-xs font-semibold text-cyan-400 mb-2">
+                              Inicio del servicio y anticipo del 30%
+                            </p>
+                            <Button
+                              size="sm"
+                              disabled={iniciandoServicio === contratoAcuerdo.transaccion.id_transaccion}
+                              onClick={() => void notificarInicioServicio(contratoAcuerdo.transaccion)}
+                              className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
+                            >
+                              {iniciandoServicio === contratoAcuerdo.transaccion.id_transaccion ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Handshake className="w-4 h-4" />
+                              )}
+                              {otroNotificoInicioCanal
+                                ? 'Confirmar comienzo de servicio'
+                                : 'Notificar comienzo de servicio'}
+                            </Button>
+                            <p className="text-xs text-slate-500 mt-1">
+                              Cuando ambas partes confirmen, empieza el conteo de 72 horas para la liberación anticipada del 30% (servicios mayores a 3 días).
+                            </p>
+                          </div>
+                        )}
                     <div className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2">
                       <p className="text-slate-500">Estado</p>
                       <p className={`font-semibold ${acuerdoFirmado ? 'text-green-400' : 'text-amber-400'}`}>
@@ -1324,6 +1480,42 @@ export default function MensajeriaPage() {
                   </div>
                 </div>
               </Card>
+
+              {puedeNotificarInicioCanal && selectedCanal && (
+                <div className="mt-2 rounded-xl border border-cyan-400/50 bg-gradient-to-r from-cyan-500/20 via-blue-500/10 to-transparent p-3">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-cyan-400/50 bg-cyan-500/20">
+                        <Handshake className="h-5 w-5 text-cyan-300" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-white">
+                          ¿Comenzó el servicio?
+                        </p>
+                        <p className="text-xs text-slate-300">
+                          {otroNotificoInicioCanal
+                            ? 'La otra parte ya notificó el inicio. Confirmalo para activar el conteo de 72 horas del anticipo del 30%.'
+                            : `Notificá el inicio de "${transaccionCanal?.servicio?.nombre || selectedCanal.servicio?.nombre || 'el servicio'}". Cuando ambas partes lo notifiquen empieza el conteo de 72 horas para el anticipo del 30%.`}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => void notificarInicioServicio(transaccionCanal)}
+                      disabled={iniciandoServicio === selectedCanal.id_transaccion}
+                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50"
+                    >
+                      {iniciandoServicio === selectedCanal.id_transaccion ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Handshake className="h-4 w-4" />
+                      )}
+                      {otroNotificoInicioCanal
+                        ? 'Confirmar comienzo de servicio'
+                        : 'Notificar comienzo de servicio'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Mensajes */}
               <div className="flex-1 overflow-y-auto p-2.5 space-y-2.5 bg-slate-900/50">
@@ -1647,6 +1839,41 @@ export default function MensajeriaPage() {
                                     ) / 100,
                                   )}
                                 </p>
+                                {cuotasPresupuesto.length > 0 && (
+                                  <div className="mt-2">
+                                    <table className="w-full text-xs border-collapse">
+                                      <thead>
+                                        <tr className="text-slate-400">
+                                          <th className="text-left pb-1">N° Cuota</th>
+                                          <th className="text-right pb-1 pr-4">Valor</th>
+                                          <th className="text-left pb-1 pl-4">Vencimiento</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {cuotasPresupuesto.map((c) => (
+                                          <tr
+                                            key={c.numero}
+                                            className="border-t border-slate-700/40"
+                                          >
+                                            <td className="py-1 text-slate-300">
+                                              {c.numero}
+                                            </td>
+                                            <td className="py-1 whitespace-nowrap pr-4 text-right text-white">
+                                              {formatCurrency(c.monto)}
+                                            </td>
+                                            <td className="py-1 whitespace-nowrap pl-4 text-slate-300">
+                                              {formatDate(c.fecha)}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                    <p className="text-xs text-slate-500 mt-1">
+                                      La cuota 1 se paga al crear el contrato;
+                                      las siguientes vencen cada 30 días.
+                                    </p>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -2006,6 +2233,31 @@ export default function MensajeriaPage() {
                         )}
                         Ver PDF {acuerdoFirmado ? 'Firmado' : 'Borrador'}
                       </button>
+                      {puedeNotificarInicioCanal &&
+                        contratoAcuerdo.transaccion && (
+                          <button
+                            onClick={() =>
+                              void notificarInicioServicio(
+                                contratoAcuerdo.transaccion,
+                              )
+                            }
+                            disabled={
+                              iniciandoServicio ===
+                              contratoAcuerdo.transaccion.id_transaccion
+                            }
+                            className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50"
+                          >
+                            {iniciandoServicio ===
+                            contratoAcuerdo.transaccion.id_transaccion ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Handshake className="w-3.5 h-3.5" />
+                            )}
+                            {otroNotificoInicioCanal
+                              ? 'Confirmar comienzo de servicio'
+                              : 'Notificar comienzo de servicio'}
+                          </button>
+                        )}
                     </div>
                   )}
                 

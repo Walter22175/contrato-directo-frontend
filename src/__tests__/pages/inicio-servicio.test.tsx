@@ -95,7 +95,7 @@ describe('InicioServicioPage', () => {
       screen.getByText('Pendiente de notificar'),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /notificar comienzo del servicio/i }),
+      screen.getByRole('button', { name: /comenzó el servicio/i }),
     ).toBeInTheDocument();
   });
 
@@ -107,10 +107,10 @@ describe('InicioServicioPage', () => {
       render(<InicioServicioPage />);
     });
     expect(
-      screen.getByText('Notificado por el cliente'),
+      screen.getByText('Notificado por la otra parte'),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /notificar comienzo del servicio/i }),
+      screen.getByRole('button', { name: /comenzó el servicio/i }),
     ).toBeInTheDocument();
   });
 
@@ -123,13 +123,13 @@ describe('InicioServicioPage', () => {
     });
     expect(screen.getByText('Notificado por vos')).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /notificar comienzo del servicio/i }),
+      screen.queryByRole('button', { name: /comenzó el servicio/i }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByText(/ya notificaste el comienzo/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/falta que el cliente confirme el inicio/i),
+      screen.getByText(/falta que la otra parte confirme el inicio/i),
     ).toBeInTheDocument();
   });
 
@@ -154,19 +154,86 @@ describe('InicioServicioPage', () => {
       screen.getByText(/el anticipo se liberará en horario bancario hábil/i),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /notificar comienzo del servicio/i }),
+      screen.queryByRole('button', { name: /comenzó el servicio/i }),
     ).not.toBeInTheDocument();
   });
 
   it('muestra bruto, comisión y neto del anticipo', async () => {
-    mockearLista([txBase()]);
+    mockearLista([
+      txBase({
+        fecha_inicio_servicio_cliente: '2026-10-15T12:00:00Z',
+        fecha_inicio_servicio_proveedor: '2026-10-15T14:00:00Z',
+        fecha_inicio_servicio_at: '2026-10-15T14:00:00Z',
+      }),
+    ]);
     await act(async () => {
       render(<InicioServicioPage />);
     });
-    expect(screen.getByText('Bruto (30%)')).toBeInTheDocument();
+    expect(screen.getByText('Bruto (100%)')).toBeInTheDocument();
     expect(screen.getByText('Comisión (8%)')).toBeInTheDocument();
-    expect(screen.getByText('Neto (27,6%)')).toBeInTheDocument();
+    expect(screen.getByText('Neto (92%)')).toBeInTheDocument();
+    expect(screen.getByText('$ 1.000')).toBeInTheDocument();
+    expect(screen.getByText('−$ 80')).toBeInTheDocument();
+    expect(screen.getByText('$ 920')).toBeInTheDocument();
+    expect(screen.getByText('($ 276)')).toBeInTheDocument();
     expect(screen.getByText('Pendiente')).toBeInTheDocument();
+  });
+
+  it('calcula el anticipo sobre cada cuota y muestra total y progreso', async () => {
+    mockearLista([
+      txBase({
+        monto_acordado: 900000,
+        comision_monto: 72000,
+        fecha_inicio_servicio_cliente: '2026-10-15T12:00:00Z',
+        fecha_inicio_servicio_proveedor: '2026-10-15T14:00:00Z',
+        fecha_inicio_servicio_at: '2026-10-15T14:00:00Z',
+        hitos: [
+          {
+            id_hito: 1,
+            numero_hito: 1,
+            monto: 300000,
+            estado: 'pendiente',
+            pagado: true,
+            monto_anticipo: 82800,
+            comision_anticipo: 7200,
+            fecha_anticipo: '2026-10-18T14:00:00Z',
+          },
+          {
+            id_hito: 2,
+            numero_hito: 2,
+            monto: 300000,
+            estado: 'pendiente',
+            pagado: false,
+          },
+          {
+            id_hito: 3,
+            numero_hito: 3,
+            monto: 300000,
+            estado: 'pendiente',
+            pagado: false,
+          },
+        ],
+      }),
+    ]);
+    await act(async () => {
+      render(<InicioServicioPage />);
+    });
+    expect(screen.getByText(/Total del servicio:/)).toBeInTheDocument();
+    expect(screen.getByText('$ 900.000')).toBeInTheDocument();
+    expect(screen.getByText('1 de 3 cuotas pagadas')).toBeInTheDocument();
+    expect(screen.getAllByText('$ 300.000').length).toBeGreaterThan(0);
+    expect(screen.getByText('−$ 24.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 276.000')).toBeInTheDocument();
+    expect(screen.getByText('($ 82.800)')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Anticipo del 30% ya liberado/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Anticipo liberado el/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /el anticipo de las cuotas pagadas ya fue liberado/i,
+      ),
+    ).toBeInTheDocument();
   });
 
   it('indica que no hay anticipo en servicios de menos de 3 días', async () => {
@@ -228,7 +295,7 @@ describe('InicioServicioPage', () => {
       render(<InicioServicioPage />);
     });
     fireEvent.click(
-      screen.getByRole('button', { name: /notificar comienzo del servicio/i }),
+      screen.getByRole('button', { name: /comenzó el servicio/i }),
     );
     await act(async () => {
       expect(api.post).toHaveBeenCalledWith('/transacciones/tx-1/inicio-servicio');

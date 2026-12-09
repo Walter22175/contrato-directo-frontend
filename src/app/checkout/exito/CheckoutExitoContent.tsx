@@ -7,15 +7,17 @@ import Image from 'next/image';
 import { Card, CardTitle } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import api, { extractData } from '@/lib/api';
-import { formatCurrency } from '@/lib/utils';
+import { formatCurrency, formatDate } from '@/lib/utils';
 import { iconoServicio } from '@/lib/iconos';
-import { CheckCircle, Star, Clock, Shield, MessageSquare, ArrowLeft } from 'lucide-react';
+import { CheckCircle, Star, Clock, Shield, MessageSquare, ArrowLeft, Handshake } from 'lucide-react';
 import type { Transaccion } from '@/types';
 
 export function CheckoutExitoContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const idTransaccion = searchParams.get('id_transaccion');
+  const idHitoParam = searchParams.get('id_hito');
+  const idHito = idHitoParam ? Number(idHitoParam) : undefined;
   const tiempoStr = searchParams.get('tiempo');
 
   const [transaccion, setTransaccion] = useState<Transaccion | null>(null);
@@ -72,9 +74,17 @@ export function CheckoutExitoContent() {
 
   if (!transaccion) return null;
 
-  const comision = transaccion.comision_monto || (transaccion.monto_acordado * transaccion.comision_porcentaje / 100);
-  // El cliente paga el monto acordado; la comisión se deduce del pago al proveedor
-  const total = transaccion.monto_acordado;
+  const hitoPagado =
+    transaccion.hitos?.find((h) => h.id_hito === idHito) ??
+    transaccion.hitos?.find((h) => h.pagado) ??
+    null;
+  const total = hitoPagado
+    ? Number(hitoPagado.monto)
+    : transaccion.monto_acordado;
+  const comision = hitoPagado
+    ? total * Number(transaccion.comision_porcentaje ?? 8) / 100
+    : transaccion.comision_monto ||
+      (transaccion.monto_acordado * transaccion.comision_porcentaje) / 100;
 
   return (
     <main className="flex-1">
@@ -117,9 +127,25 @@ export function CheckoutExitoContent() {
               </div>
             </div>
 
+            {hitoPagado && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-sm">
+                <span className="text-slate-200">
+                  Cuota #{hitoPagado.numero_hito}
+                  {hitoPagado.numero_hito === 1 && (
+                    <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                      Pago inicial
+                    </span>
+                  )}
+                </span>
+                <span className="font-bold text-cyan-300">
+                  {formatCurrency(total)}
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-700">
               <div>
-                <p className="text-xs text-slate-500">Monto Servicio</p>
+                <p className="text-xs text-slate-500">Monto total del servicio</p>
                 <p className="font-semibold text-white">{formatCurrency(transaccion.monto_acordado)}</p>
               </div>
               <div>
@@ -131,12 +157,110 @@ export function CheckoutExitoContent() {
                 <p className="font-semibold text-white">{tiempoMinutos}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-500">Total Pagado</p>
+                <p className="text-xs text-slate-500">
+                  {hitoPagado
+                    ? `Total pagado (cuota #${hitoPagado.numero_hito})`
+                    : 'Total Pagado'}
+                </p>
                 <p className="font-bold text-cyan-400 text-lg">{formatCurrency(total)}</p>
               </div>
             </div>
           </div>
         </Card>
+
+        {/* Cronograma de cuotas (ticket de pago) */}
+        {transaccion.hitos && transaccion.hitos.length > 0 && (
+          <Card className="mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>Cronograma de cuotas</CardTitle>
+              <span className="text-xs text-slate-400">
+                {transaccion.hitos.length} cuotas · vencen cada 30 días
+              </span>
+            </div>
+            <div className="overflow-x-auto mt-4">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-700 text-xs uppercase tracking-wide text-slate-500">
+                    <th className="py-2 text-left">N° Cuota</th>
+                    <th className="py-2 text-right">Valor aproximado</th>
+                    <th className="py-2 text-right">Vencimiento</th>
+                    <th className="py-2 text-right">Estado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {transaccion.hitos.map((h) => {
+                    const esPagada = h.id_hito === hitoPagado?.id_hito;
+                    return (
+                      <tr
+                        key={h.id_hito}
+                        className={`border-b border-slate-800/60 ${
+                          esPagada ? 'bg-cyan-500/10' : ''
+                        }`}
+                      >
+                        <td className="py-2 text-slate-300">
+                          #{h.numero_hito}
+                          {h.numero_hito === 1 && (
+                            <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                              Pago inicial
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 text-right text-white">
+                          {formatCurrency(Number(h.monto))}
+                        </td>
+                        <td className="py-2 text-right text-slate-300">
+                          {h.fecha_limite ? formatDate(h.fecha_limite) : '—'}
+                        </td>
+                        <td className="py-2 text-right">
+                          <span
+                            className={
+                              h.pagado
+                                ? 'text-cyan-400'
+                                : h.estado === 'liberado'
+                                  ? 'text-green-400'
+                                  : 'text-slate-400'
+                            }
+                          >
+                            {h.pagado ? 'Pagada' : h.estado.replace('_', ' ')}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              Las cuotas siguientes se abonan desde Mis Transacciones antes de su
+              vencimiento. Los valores son aproximados y pueden ajustarse al
+              redondear cada cuota.
+            </p>
+          </Card>
+        )}
+
+        {/* Recordatorio: Comienzo de servicio y anticipo del 30% */}
+        {transaccion.estado === 'en_custodia' && !transaccion.fecha_inicio_servicio_at && (
+          <Card className="mb-6 bg-cyan-500/10 border-cyan-500/20">
+            <div className="flex items-start gap-3 p-4">
+              <Handshake className="w-5 h-5 text-cyan-400 mt-0.5 shrink-0" />
+              <div className="flex-1">
+                <p className="font-semibold text-white">¿Comenzó el servicio?</p>
+                <p className="text-sm text-slate-300 mt-1">
+                  El pago se acreditó correctamente. Ahora notificá a la
+                  plataforma cuándo comenzó el trabajo. Cuando ambas partes
+                  confirmen el inicio, empieza el conteo de 72 horas para la
+                  liberación anticipada del 30% (servicios mayores a 3 días).
+                </p>
+                <Button
+                  onClick={() => router.push(`/dashboard/inicio-servicio`)}
+                  className="mt-3 w-full bg-cyan-500 hover:bg-cyan-400 text-black font-bold py-2 rounded-lg transition-colors"
+                >
+                  Comenzó el Servicio
+                </Button>
+              </div>
+            </div>
+          </Card>
+        )}
 
         {/* Status & Security */}
         <div className="grid md:grid-cols-3 gap-4 mb-6">

@@ -9,7 +9,7 @@ import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useAuthStore } from '@/store/auth';
-import { formatDate, formatDateTime } from '@/lib/utils';
+import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
 import {
   FileText,
   Download,
@@ -20,6 +20,7 @@ import {
   MessageSquare,
   Send,
   Loader2,
+  Handshake,
 } from 'lucide-react';
 import type { Contrato, FirmaDigital } from '@/types';
 
@@ -68,7 +69,22 @@ export default function ContratoDetallePage() {
   const [nuevoMensaje, setNuevoMensaje] = useState('');
   const [cargandoMensajes, setCargandoMensajes] = useState(false);
   const [enviandoMensaje, setEnviandoMensaje] = useState(false);
+  const [iniciandoServicio, setIniciandoServicio] = useState<string | null>(null);
   const [errorMensajes, setErrorMensajes] = useState<string | null>(null);
+
+  const notificarInicioServicio = async () => {
+    if (!contrato?.id_transaccion) return;
+    setIniciandoServicio(contrato.id_transaccion);
+    setError(null);
+    try {
+      await api.post(`/transacciones/${contrato.id_transaccion}/inicio-servicio`);
+      await cargarContrato();
+    } catch (e: unknown) {
+      setError(mensajeDeError(e, 'No se pudo notificar el comienzo del servicio.'));
+    } finally {
+      setIniciandoServicio(null);
+    }
+  };
 
   const cargarContrato = useCallback(async () => {
     if (!contratoId) return;
@@ -262,6 +278,30 @@ export default function ContratoDetallePage() {
   const puedeFirmar =
     contrato.estado === 'pendiente_firma' && !yaFirmo && !firmaRegistrada;
 
+  const transaccionContrato = contrato.transaccion;
+  const esClienteContrato =
+    !!user?.id_usuario &&
+    transaccionContrato?.id_cliente === user.id_usuario;
+  const esProveedorContrato =
+    !!user?.id_usuario &&
+    transaccionContrato?.id_proveedor === user.id_usuario;
+  const yaNotifiqueInicioContrato = esProveedorContrato
+    ? !!transaccionContrato?.fecha_inicio_servicio_proveedor
+    : esClienteContrato
+      ? !!transaccionContrato?.fecha_inicio_servicio_cliente
+      : false;
+  const otroNotificoInicioContrato = esProveedorContrato
+    ? !!transaccionContrato?.fecha_inicio_servicio_cliente
+    : esClienteContrato
+      ? !!transaccionContrato?.fecha_inicio_servicio_proveedor
+      : false;
+  const puedeNotificarInicioContrato =
+    transaccionContrato?.estado === 'en_custodia' &&
+    !transaccionContrato?.fecha_fin_servicio &&
+    !transaccionContrato?.fecha_inicio_servicio_at &&
+    !yaNotifiqueInicioContrato &&
+    (esClienteContrato || esProveedorContrato);
+
   return (
     <div className="max-w-2xl mx-auto space-y-4">
       <div>
@@ -319,6 +359,43 @@ export default function ContratoDetallePage() {
             </span>
           </div>
 
+          {puedeNotificarInicioContrato && (
+            <div className="rounded-xl border border-cyan-400/50 bg-gradient-to-r from-cyan-500/20 via-blue-500/10 to-transparent p-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-cyan-400/50 bg-cyan-500/20">
+                    <Handshake className="h-5 w-5 text-cyan-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white">
+                      ¿Comenzó el servicio?
+                    </p>
+                    <p className="text-xs text-slate-300">
+                      {otroNotificoInicioContrato
+                        ? 'La otra parte ya notificó el inicio. Confirmalo para activar el conteo de 72 horas del anticipo del 30% (servicios mayores a 3 días).'
+                        : 'Notificá el inicio del servicio. Cuando ambas partes lo confirmen empieza el conteo de 72 horas para la liberación anticipada del 30% (servicios mayores a 3 días).'}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  disabled={iniciandoServicio === contrato.id_transaccion}
+                  onClick={notificarInicioServicio}
+                  className="shrink-0 inline-flex items-center justify-center gap-2 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-sm font-bold rounded-lg shadow-[0_0_16px_rgba(34,211,238,0.35)] transition-all"
+                >
+                  {iniciandoServicio === contrato.id_transaccion ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Handshake className="w-4 h-4" />
+                  )}
+                  {otroNotificoInicioContrato
+                    ? 'Confirmar comienzo de servicio'
+                    : 'Notificar comienzo de servicio'}
+                </Button>
+              </div>
+            </div>
+          )}
+
           <div className="text-sm text-slate-400 space-y-1">
             <p>
               <span className="text-slate-300">Tipo de servicio:</span>{' '}
@@ -328,6 +405,44 @@ export default function ContratoDetallePage() {
               <span className="text-slate-300">Generado:</span>{' '}
               {formatDate(contrato.fecha_generacion)}
             </p>
+            {contrato.transaccion?.hitos?.length && (
+              <div className="mt-3">
+                <p className="text-xs font-semibold text-slate-300 mb-1">
+                  Cronograma de cuotas ({contrato.transaccion.hitos.length})
+                </p>
+                <table className="w-full text-xs border-collapse mb-2">
+                  <thead>
+                    <tr className="text-slate-400">
+                      <th className="px-2 pb-1 text-center">N° Cuota</th>
+                      <th className="px-2 pb-1 text-center">Valor</th>
+                      <th className="px-2 pb-1 text-center">Vencimiento</th>
+                      <th className="px-2 pb-1 text-center">Estado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {contrato.transaccion.hitos.map((h) => (
+                      <tr
+                        key={h.id_hito}
+                        className="border-t border-slate-700/40"
+                      >
+                        <td className="px-2 py-1 text-center text-slate-300">
+                          {h.numero_hito}
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-1 text-center text-white">
+                          {formatCurrency(h.monto)}
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-1 text-center text-slate-300">
+                          {h.fecha_limite ? formatDate(h.fecha_limite) : '—'}
+                        </td>
+                        <td className="px-2 py-1 text-center text-slate-300">
+                          {h.estado.replace('_', ' ')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {contrato.fecha_firma_cliente && (
               <p className="text-green-400">
                 Firmado por cliente el {formatDateTime(contrato.fecha_firma_cliente)}

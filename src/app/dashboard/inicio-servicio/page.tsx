@@ -31,7 +31,7 @@ function pctATexto(pct: number): string {
   return `${pct.toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`;
 }
 
-type EstadoInicio = 'pendiente' | 'mio' | 'cliente' | 'confirmado';
+type EstadoInicio = 'pendiente' | 'mio' | 'otro' | 'confirmado';
 
 const estadoInicioConfig: Record<
   EstadoInicio,
@@ -47,8 +47,8 @@ const estadoInicioConfig: Record<
     chip: 'text-cyan-400 bg-cyan-400/10 border-cyan-400/30',
     icono: Handshake,
   },
-  cliente: {
-    label: 'Notificado por el cliente',
+  otro: {
+    label: 'Notificado por la otra parte',
     chip: 'text-blue-400 bg-blue-400/10 border-blue-400/30',
     icono: Handshake,
   },
@@ -67,10 +67,18 @@ const contadoresPagos = [
   { clave: 'auto_capturas_programadas', label: 'Auto-capturas' },
 ] as const;
 
-function calcularEstadoInicio(t: Transaccion): EstadoInicio {
+function calcularEstadoInicio(
+  t: Transaccion,
+  rol: 'cliente' | 'proveedor',
+): EstadoInicio {
   if (t.fecha_inicio_servicio_at) return 'confirmado';
-  if (t.fecha_inicio_servicio_proveedor) return 'mio';
-  if (t.fecha_inicio_servicio_cliente) return 'cliente';
+  if (rol === 'proveedor') {
+    if (t.fecha_inicio_servicio_proveedor) return 'mio';
+    if (t.fecha_inicio_servicio_cliente) return 'otro';
+    return 'pendiente';
+  }
+  if (t.fecha_inicio_servicio_cliente) return 'mio';
+  if (t.fecha_inicio_servicio_proveedor) return 'otro';
   return 'pendiente';
 }
 
@@ -93,18 +101,22 @@ function duracionSuperaTresDias(t: Transaccion): boolean | null {
   );
 }
 
-function estadoAnticipo(t: Transaccion): 'pendiente' | 'liberado' | 'no_aplica' {
-  if (t.fecha_liberacion_anticipada_at) return 'liberado';
+function estadoAnticipo(
+  t: Transaccion,
+  tieneAnticipoCuotas: boolean,
+): 'pendiente' | 'liberado' | 'no_aplica' {
+  if (t.fecha_liberacion_anticipada_at || tieneAnticipoCuotas) return 'liberado';
   if (duracionSuperaTresDias(t) === false) return 'no_aplica';
   return 'pendiente';
 }
 
 export default function InicioServicioPage() {
   const user = useAuthStore((s) => s.user);
-  const idProveedor = user?.id_usuario;
+  const idUsuario = user?.id_usuario;
   const { comision_porcentaje } = useConfigPublica();
   const comisionFraccion = comision_porcentaje / 100;
-  const netoAnticipoPct = PORCENTAJE_ANTICIPO * (1 - comisionFraccion) * 100;
+  // Porcentaje neto sobre el anticipo del 30% (100% - comisión).
+  const netoAnticipoPct = (1 - comisionFraccion) * 100;
 
   const [transacciones, setTransacciones] = useState<Transaccion[]>([]);
   const [pagos, setPagos] = useState<DashboardMercadoPagoProveedor | null>(
@@ -120,22 +132,28 @@ export default function InicioServicioPage() {
     try {
       const [txRes, dash] = await Promise.all([
         api.get('/transacciones'),
-        idProveedor
-          ? obtenerDashboardMercadoPago(idProveedor).catch(() => null)
+        idUsuario
+          ? obtenerDashboardMercadoPago(idUsuario).catch(() => null)
           : Promise.resolve(null),
       ]);
       const raw = extractData<Transaccion[] | { data: Transaccion[] } | null>(
         txRes,
       );
       const lista = Array.isArray(raw) ? raw : raw?.data || [];
-      setTransacciones(lista.filter((t) => t.estado === 'en_custodia'));
+      setTransacciones(
+        lista.filter(
+          (t) =>
+            t.estado === 'en_custodia' &&
+            (t.id_cliente === idUsuario || t.id_proveedor === idUsuario),
+        ),
+      );
       setPagos(dash);
     } catch {
       setTransacciones([]);
     } finally {
       setLoading(false);
     }
-  }, [idProveedor]);
+  }, [idUsuario]);
 
   useEffect(() => {
     void cargar();
@@ -148,7 +166,7 @@ export default function InicioServicioPage() {
       await api.post(`/transacciones/${t.id_transaccion}/inicio-servicio`);
       setMsg({
         tipo: 'ok',
-        texto: 'Comienzo notificado. Cuando el cliente confirme, empieza el conteo de las 72 horas para el anticipo del 30%.',
+        texto: 'Comienzo notificado. Cuando ambas partes confirmen, empieza el conteo de las 72 horas para el anticipo del 30%.',
       });
       await cargar();
     } catch (e) {
@@ -167,7 +185,8 @@ export default function InicioServicioPage() {
             Inicio del servicio y anticipo del 30%
           </h1>
           <p className="text-sm text-slate-400">
-            Notificá el comienzo de tus trabajos y seguí el estado del anticipo
+            Cliente y proveedor notifican el comienzo y siguen el estado del
+            anticipo del 30%
           </p>
         </div>
         <Link
@@ -212,22 +231,55 @@ export default function InicioServicioPage() {
               No tenés servicios en curso
             </h2>
             <p className="text-sm text-slate-400">
-              Cuando un cliente pague un trabajo, vas a poder notificar el
-              comienzo y seguir el anticipo del 30% desde acá.
+              Cuando el pago de un servicio quede en custodia, ambas partes van
+              a poder notificar el comienzo y seguir el anticipo del 30% desde
+              acá.
             </p>
           </div>
         </Card>
       ) : (
         <div className="space-y-4">
           {transacciones.map((t) => {
-            const estadoInicio = calcularEstadoInicio(t);
+            const esProveedorTx =
+              !!user?.id_usuario && t.id_proveedor === user.id_usuario;
+            const rol: 'cliente' | 'proveedor' = esProveedorTx
+              ? 'proveedor'
+              : 'cliente';
+            const estadoInicio = calcularEstadoInicio(t, rol);
             const cfg = estadoInicioConfig[estadoInicio];
             const IconoEstado = cfg.icono;
             const estimada = liberacionEstimada(t);
-            const anticipo = estadoAnticipo(t);
-            const bruto = t.monto_acordado * PORCENTAJE_ANTICIPO;
+            const hitos = [...(t.hitos ?? [])].sort(
+              (a, b) => a.numero_hito - b.numero_hito,
+            );
+            const esCuotas = hitos.length > 0;
+            const cuotasPagadas = hitos.filter((h) => h.pagado);
+            const cuotasAnticipadas = hitos.filter(
+              (h) => Number(h.monto_anticipo ?? 0) > 0,
+            );
+            const totalAnticipoCuotas = cuotasAnticipadas.reduce(
+              (acc, h) => acc + Number(h.monto_anticipo ?? 0),
+              0,
+            );
+            const fechasAnticipo = cuotasAnticipadas
+              .map((h) => (h.fecha_anticipo ? new Date(h.fecha_anticipo) : null))
+              .filter((f): f is Date => !!f);
+            const fechaAnticipoCuotas = fechasAnticipo.length
+              ? new Date(
+                  Math.max(...fechasAnticipo.map((f) => f.getTime())),
+                )
+              : null;
+            const anticipo = estadoAnticipo(t, totalAnticipoCuotas > 0);
+            // En servicios en cuotas el anticipo se calcula sobre cada cuota,
+            // no sobre el total del servicio.
+            const cuotaBase =
+              cuotasPagadas[cuotasPagadas.length - 1] ?? hitos[0] ?? null;
+            const bruto = esCuotas
+              ? Number(cuotaBase?.monto ?? 0)
+              : t.monto_acordado;
             const comision = bruto * comisionFraccion;
             const neto = bruto - comision;
+            const liberacionAnticipo = neto * PORCENTAJE_ANTICIPO;
             const yaNotifique = estadoInicio === 'mio' || estadoInicio === 'confirmado';
             const corto = duracionSuperaTresDias(t) === false;
 
@@ -272,9 +324,16 @@ export default function InicioServicioPage() {
                           Liberación estimada del 30%:
                         </dt>
                         <dd className="text-white">
-                          {estimada
-                            ? formatDateTime(estimada.toISOString())
-                            : '—'}
+                          {estimada ? (
+                            <>
+                              {formatDateTime(estimada.toISOString())}{' '}
+                              <span className="text-cyan-300">
+                                ({formatCurrency(liberacionAnticipo)})
+                              </span>
+                            </>
+                          ) : (
+                            '—'
+                          )}
                         </dd>
                       </div>
                     </dl>
@@ -300,14 +359,20 @@ export default function InicioServicioPage() {
                           ) : (
                             <Handshake className="w-4 h-4 mr-1" />
                           )}
-                          Notificar comienzo del servicio
+                          Comenzó el Servicio
                         </Button>
                       </Tooltip>
                     )}
                     {estadoInicio === 'mio' && (
                       <span className="text-xs text-slate-400">
                         Ya notificaste el comienzo — esperando la confirmación
-                        del cliente.
+                        de la otra parte.
+                      </span>
+                    )}
+                    {estadoInicio === 'otro' && (
+                      <span className="text-xs text-yellow-300">
+                        La otra parte ya notificó el inicio — falta tu
+                        confirmación para activar el anticipo del 30%.
                       </span>
                     )}
                   </div>
@@ -317,6 +382,50 @@ export default function InicioServicioPage() {
                     <h3 className="text-sm font-semibold text-white mb-2">
                       Anticipo del 30%
                     </h3>
+                    {esCuotas && (
+                      <div className="mb-3 rounded-lg border border-slate-700/60 bg-slate-800/40 px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                          <span className="text-slate-400">
+                            Total del servicio:{' '}
+                            <span className="font-medium text-white">
+                              {formatCurrency(t.monto_acordado)}
+                            </span>
+                          </span>
+                          <span className="text-slate-400">
+                            Progreso de pagos:{' '}
+                            <span className="font-medium text-white">
+                              {cuotasPagadas.length} de {hitos.length} cuotas
+                              pagadas
+                            </span>
+                          </span>
+                        </div>
+                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-700">
+                          <div
+                            className="h-full rounded-full bg-cyan-400 transition-all"
+                            style={{
+                              width: `${(cuotasPagadas.length / hitos.length) * 100}%`,
+                            }}
+                          />
+                        </div>
+                        {cuotaBase && (
+                          <p className="mt-2 text-xs text-slate-400">
+                            Base de cálculo: cuota #{cuotaBase.numero_hito} por{' '}
+                            {formatCurrency(Number(cuotaBase.monto))}
+                            {cuotaBase.pagado ? ' (pagada)' : ' (a pagar)'}.
+                          </p>
+                        )}
+                        {totalAnticipoCuotas > 0 && (
+                          <p className="mt-1 text-xs text-green-300">
+                            Anticipo del 30% ya liberado:{' '}
+                            {formatCurrency(totalAnticipoCuotas)}
+                            {cuotasAnticipadas.length > 1
+                              ? ` en ${cuotasAnticipadas.length} cuotas`
+                              : ''}
+                            .
+                          </p>
+                        )}
+                      </div>
+                    )}
                     {anticipo === 'no_aplica' ? (
                       <p className="text-sm text-slate-400">
                         El servicio dura menos de 3 días: no corresponde anticipo.
@@ -325,7 +434,7 @@ export default function InicioServicioPage() {
                     ) : (
                       <div className="grid grid-cols-3 gap-3 max-w-md">
                         <div className="rounded-lg bg-slate-800/50 border border-slate-700/60 p-3 text-center">
-                          <p className="text-xs text-slate-400">Bruto (30%)</p>
+                          <p className="text-xs text-slate-400">Bruto (100%)</p>
                           <p className="text-sm font-semibold text-white mt-0.5">
                             {formatCurrency(bruto)}
                           </p>
@@ -360,7 +469,11 @@ export default function InicioServicioPage() {
                       >
                         {anticipo === 'liberado' && <CheckCircle className="w-3.5 h-3.5" />}
                         {anticipo === 'liberado'
-                          ? `Anticipo liberado el ${formatDateTime(t.fecha_liberacion_anticipada_at!)}`
+                          ? esCuotas && fechaAnticipoCuotas
+                            ? `Anticipo liberado el ${formatDateTime(fechaAnticipoCuotas.toISOString())} (${formatCurrency(totalAnticipoCuotas)})`
+                            : esCuotas
+                              ? `Anticipo liberado por cuota(s) (${formatCurrency(totalAnticipoCuotas)})`
+                              : `Anticipo liberado el ${formatDateTime(t.fecha_liberacion_anticipada_at!)}`
                           : anticipo === 'no_aplica'
                             ? 'No aplica a este servicio'
                             : 'Pendiente'}
@@ -373,7 +486,14 @@ export default function InicioServicioPage() {
                     {estadoInicio === 'mio' && (
                       <li className="flex items-start gap-2 text-sm text-yellow-300">
                         <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                        Falta que el cliente confirme el inicio.
+                        Falta que la otra parte confirme el inicio.
+                      </li>
+                    )}
+                    {estadoInicio === 'otro' && (
+                      <li className="flex items-start gap-2 text-sm text-yellow-300">
+                        <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                        La otra parte ya notificó el inicio: falta tu
+                        confirmación.
                       </li>
                     )}
                     {corto && (
@@ -385,7 +505,9 @@ export default function InicioServicioPage() {
                     {anticipo === 'liberado' && (
                       <li className="flex items-start gap-2 text-sm text-green-300">
                         <CheckCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                        El anticipo ya fue liberado.
+                        {esCuotas
+                          ? 'El anticipo de las cuotas pagadas ya fue liberado.'
+                          : 'El anticipo ya fue liberado.'}
                       </li>
                     )}
                     {estadoInicio === 'confirmado' &&
@@ -432,8 +554,8 @@ export default function InicioServicioPage() {
             </div>
           ) : (
             <p className="text-sm text-slate-400">
-              No pudimos cargar los pagos en curso. Revisá tu conexión de
-              Mercado Pago desde el{' '}
+              No hay pagos en curso para mostrar. Si sos proveedor, revisá tu
+              conexión de Mercado Pago desde el{' '}
               <Link
                 href="/dashboard/mercado-pago"
                 className="text-cyan-400 hover:text-cyan-300"

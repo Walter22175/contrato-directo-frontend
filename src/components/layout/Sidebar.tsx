@@ -51,6 +51,7 @@ const clientLinks = [
   { href: '/servicios', label: 'Buscar Servicios', icon: Search },
   { href: '/mensajeria', label: 'Consultas', icon: ShoppingCart },
   { href: '/dashboard/transacciones', label: 'Mis Transacciones', icon: CreditCard },
+  { href: '/dashboard/inicio-servicio', label: 'Estado 30%', icon: Handshake },
   { href: '/dashboard/contratos', label: 'Mis Contratos', icon: FileText },
   { href: '/dashboard/documentos', label: 'Documentos', icon: FileText },
   { href: '/dashboard/valoraciones', label: 'Mis Valoraciones', icon: LlaveIcon },
@@ -68,7 +69,7 @@ const providerLinks = [
   { href: '/dashboard/mis-servicios', label: 'Mis Servicios', icon: Settings },
   { href: '/mensajeria', label: 'Consultas', icon: ShoppingCart },
   { href: '/dashboard/transacciones', label: 'Transacciones', icon: CreditCard },
-  { href: '/dashboard/inicio-servicio', label: 'Anticipo 30%', icon: Handshake },
+  { href: '/dashboard/inicio-servicio', label: 'Estado 30%', icon: Handshake },
   { href: '/dashboard/contratos', label: 'Contratos', icon: FileText },
   { href: '/dashboard/documentos', label: 'Documentos', icon: FileText },
   { href: '/dashboard/valoraciones', label: 'Valoraciones', icon: LlaveIcon },
@@ -153,6 +154,12 @@ export default function Sidebar({ role = 'cliente' }: { role?: string }) {
       void fetchSinLeer();
     }
   }, [notificaciones, fetchSinLeer]);
+
+  useEffect(() => {
+    const onLeidos = () => void fetchSinLeer();
+    window.addEventListener('mensajeria:leidos', onLeidos);
+    return () => window.removeEventListener('mensajeria:leidos', onLeidos);
+  }, [fetchSinLeer]);
   const roles = getRolesActivos(user);
   const esSuperAdmin = roles.some((r) => r === 'super_admin');
   const adminLinksVisibles = adminLinks.filter((link) =>

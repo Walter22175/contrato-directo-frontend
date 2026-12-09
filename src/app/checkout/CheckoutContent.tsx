@@ -120,6 +120,18 @@ export function CheckoutContent() {
             setError('La cuota seleccionada no pertenece a esta transacción');
           }
           setHito(dataHito);
+        } else if (data.hitos && data.hitos.length > 0) {
+          // Operación parcelada sin cuota en la URL: se toma la primera
+          // cuota pendiente (la 1ª es el pago inicial del servicio).
+          const cuotaPendiente = data.hitos.find(
+            (h) => !h.pagado && !h.fecha_liberacion,
+          );
+          if (cuotaPendiente) {
+            router.replace(
+              `/checkout?id_transaccion=${idTransaccion}&id_hito=${cuotaPendiente.id_hito}`,
+            );
+            return;
+          }
         }
         await api.post('/metricas/paso', { id_transaccion: idTransaccion, paso: 3 });
       } catch {
@@ -129,7 +141,7 @@ export function CheckoutContent() {
       }
     };
     fetchTransaccion();
-  }, [idTransaccion, idHito]);
+  }, [idTransaccion, idHito, router]);
 
   useEffect(() => {
     const loadMercadoPago = async () => {
@@ -152,27 +164,87 @@ export function CheckoutContent() {
     loadMercadoPago();
   }, []);
 
-  const renderCheckout = useCallback(async () => {
-    if (!mpInstance || !checkoutContainerRef.current || !transaccion) return;
+  const [creandoPreferencia, setCreandoPreferencia] = useState(false);
+  const [preferenciaError, setPreferenciaError] = useState<string | null>(null);
+  const preferenciaSolicitudRef = useRef(0);
 
+  const crearPreferencia = useCallback(async () => {
+    if (!idTransaccion) return;
+    const solicitud = ++preferenciaSolicitudRef.current;
+    setCreandoPreferencia(true);
+    setPreferenciaError(null);
     try {
       const res = await api.post('/pagos/crear-checkout-mercadopago', {
         id_transaccion: idTransaccion,
         ...(idHito ? { id_hito: idHito } : {}),
       });
-      const data = extractData<PreferenciaCheckout>(res);
-      setPreferencia(data);
-
-      // Modo demostración (sin MP_ACCESS_TOKEN): se usa el botón de simulación
-      if (data?.modo_simulacion) {
-        setCheckoutRendered(true);
-        return;
+      if (solicitud !== preferenciaSolicitudRef.current) return;
+      setPreferencia(extractData<PreferenciaCheckout>(res));
+    } catch (e) {
+      if (solicitud !== preferenciaSolicitudRef.current) return;
+      console.error('Error creando checkout:', e);
+      setPreferenciaError(
+        mensajeError(e, 'No pudimos iniciar el pago. Intentá nuevamente.'),
+      );
+      trackError(3, e instanceof Error ? e.message : 'Error desconocido');
+    } finally {
+      if (solicitud === preferenciaSolicitudRef.current) {
+        setCreandoPreferencia(false);
       }
+    }
+  }, [idTransaccion, idHito, trackError]);
 
-      const preferenceId = data?.preference_id || data?.id;
+  const cuotaYaAbonada = !!hito?.pagado || !!hito?.fecha_liberacion;
+  const puedePagar =
+    !cuotaYaAbonada &&
+    (transaccion?.estado === 'en_proceso' ||
+      (!!idHito && transaccion?.estado === 'en_custodia'));
 
-      if (!preferenceId) throw new Error('No se obtuvo preference_id');
+  useEffect(() => {
+    preferenciaSolicitudRef.current += 1;
+    setPreferencia(null);
+    setCheckoutRendered(false);
+    setCreandoPreferencia(false);
+    setPreferenciaError(null);
+  }, [idTransaccion, idHito]);
 
+  // La preferencia se solicita siempre, sin esperar al SDK de Mercado Pago:
+  // en modo demostración la respuesta trae modo_simulacion y el botón de
+  // simulación queda disponible aunque el SDK no cargue.
+  useEffect(() => {
+    if (metodoPago !== 'tarjeta') return;
+    if (
+      !puedePagar ||
+      !transaccion ||
+      preferencia ||
+      creandoPreferencia ||
+      preferenciaError
+    ) {
+      return;
+    }
+    void crearPreferencia();
+  }, [
+    metodoPago,
+    puedePagar,
+    transaccion,
+    preferencia,
+    creandoPreferencia,
+    preferenciaError,
+    crearPreferencia,
+  ]);
+
+  const renderCheckout = useCallback(() => {
+    if (!mpInstance || !checkoutContainerRef.current) return;
+    if (!preferencia || preferencia.modo_simulacion) return;
+
+    const preferenceId = preferencia.preference_id || preferencia.id;
+    if (!preferenceId) {
+      trackError(3, 'No se obtuvo preference_id');
+      setError('Error al iniciar el pago');
+      return;
+    }
+
+    try {
       const checkout = mpInstance.checkout({
         preference: { id: preferenceId },
         render: {
@@ -192,25 +264,22 @@ export function CheckoutContent() {
         trackError(3, err?.message || 'Error en checkout MP', { preference_id: preferenceId });
         setError('Error al cargar el checkout. Intente nuevamente.');
       });
-
     } catch (e) {
-      console.error('Error creando checkout:', e);
-      trackError(3, e instanceof Error ? e.message : 'Error desconocido');
-      setError('Error al iniciar el pago');
+      console.error('Error renderizando checkout MP:', e);
+      setError('Error al cargar el checkout. Intente nuevamente.');
     }
-  }, [idTransaccion, idHito, mpInstance, transaccion, trackPasoCompletado, trackError]);
-
-  const cuotaYaAbonada = !!hito?.pagado || !!hito?.fecha_liberacion;
-  const puedePagar =
-    !cuotaYaAbonada &&
-    (transaccion?.estado === 'en_proceso' ||
-      (!!idHito && transaccion?.estado === 'en_custodia'));
+  }, [mpInstance, preferencia, trackPasoCompletado, trackError]);
 
   useEffect(() => {
-    if (mpInstance && checkoutContainerRef.current && !checkoutRendered && puedePagar) {
+    if (
+      mpInstance &&
+      preferencia &&
+      !preferencia.modo_simulacion &&
+      !checkoutRendered
+    ) {
       renderCheckout();
     }
-  }, [mpInstance, puedePagar, checkoutRendered, renderCheckout]);
+  }, [mpInstance, preferencia, checkoutRendered, renderCheckout]);
 
   const simularPago = async () => {
     setProcessing(true);
@@ -231,13 +300,14 @@ export function CheckoutContent() {
 
   const handlePagoExitoso = async () => {
     const tiempoTotal = obtenerTiempoTotal();
+    const sufijoHito = idHito ? `&id_hito=${idHito}` : '';
     try {
       await api.post('/metricas/tiempo', { id_transaccion: idTransaccion, tiempo_total_segundos: tiempoTotal });
       await api.post('/metricas/paso', { id_transaccion: idTransaccion, paso: 4 });
       trackPasoCompletado(4, { evento: 'pago_exitoso', tiempo_total: tiempoTotal });
-      router.push(`/checkout/exito?id_transaccion=${idTransaccion}&tiempo=${tiempoTotal}`);
+      router.push(`/checkout/exito?id_transaccion=${idTransaccion}${sufijoHito}&tiempo=${tiempoTotal}`);
     } catch {
-      router.push(`/checkout/exito?id_transaccion=${idTransaccion}`);
+      router.push(`/checkout/exito?id_transaccion=${idTransaccion}${sufijoHito}`);
     }
   };
 
@@ -382,6 +452,82 @@ export function CheckoutContent() {
               </div>
             </Card>
 
+            {transaccion.hitos && transaccion.hitos.length > 0 && (
+              <Card>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle>Cronograma de cuotas</CardTitle>
+                  {hito && (
+                    <span className="text-xs font-semibold uppercase tracking-wide text-cyan-400">
+                      Estás pagando la cuota #{hito.numero_hito}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm text-slate-400 mt-1">
+                  El servicio se abona en {transaccion.hitos.length} cuotas de{' '}
+                  {formatCurrency(Number(transaccion.hitos[0]?.monto ?? 0))} aproximados.
+                  La primera cuota es el pago inicial; las siguientes vencen cada 30 días.
+                </p>
+                <div className="overflow-x-auto mt-4">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-700 text-xs uppercase tracking-wide text-slate-500">
+                        <th className="py-2 text-left">N° Cuota</th>
+                        <th className="py-2 text-right">Valor aproximado</th>
+                        <th className="py-2 text-right">Vencimiento</th>
+                        <th className="py-2 text-right">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transaccion.hitos.map((h) => {
+                        const esActual = h.id_hito === hito?.id_hito;
+                        return (
+                          <tr
+                            key={h.id_hito}
+                            className={`border-b border-slate-800/60 ${
+                              esActual ? 'bg-cyan-500/10' : ''
+                            }`}
+                          >
+                            <td className="py-2 text-slate-300">
+                              #{h.numero_hito}
+                              {esActual && (
+                                <span className="ml-2 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-cyan-300">
+                                  Esta cuota
+                                </span>
+                              )}
+                              {h.numero_hito === 1 && !esActual && (
+                                <span className="ml-2 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                                  Pago inicial
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2 text-right text-white">
+                              {formatCurrency(Number(h.monto))}
+                            </td>
+                            <td className="py-2 text-right text-slate-300">
+                              {h.fecha_limite ? formatDate(h.fecha_limite) : '—'}
+                            </td>
+                            <td className="py-2 text-right">
+                              <span
+                                className={
+                                  h.pagado
+                                    ? 'text-cyan-400'
+                                    : h.estado === 'liberado'
+                                      ? 'text-green-400'
+                                      : 'text-slate-400'
+                                }
+                              >
+                                {h.pagado ? 'Pagada' : h.estado.replace('_', ' ')}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            )}
+
             {cuotaYaAbonada && (
               <Card>
                 <div className="flex items-start gap-3">
@@ -459,7 +605,21 @@ export function CheckoutContent() {
               </div>
 
               {metodoPago === 'tarjeta' ? (
-                preferencia?.modo_simulacion ? (
+                preferenciaError ? (
+                  <div className="mt-4 space-y-3 p-4 bg-slate-800/50 rounded-xl border border-red-500/30">
+                    <div className="flex items-start gap-2 text-sm text-red-300">
+                      <AlertCircle className="w-5 h-5 shrink-0" />
+                      {preferenciaError}
+                    </div>
+                    <Button
+                      onClick={() => setPreferenciaError(null)}
+                      variant="outline"
+                      className="w-full"
+                    >
+                      Reintentar
+                    </Button>
+                  </div>
+                ) : preferencia?.modo_simulacion ? (
                   <div className="mt-4 space-y-4 p-4 bg-slate-800/50 rounded-xl border border-yellow-500/30">
                     <h4 className="font-semibold text-yellow-400">Modo demostración</h4>
                     <p className="text-slate-400 text-sm">
@@ -474,6 +634,11 @@ export function CheckoutContent() {
                       )}
                       Simular pago aprobado
                     </Button>
+                  </div>
+                ) : !preferencia ? (
+                  <div className="mt-4 flex min-h-[200px] items-center justify-center gap-2 text-sm text-slate-400">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Preparando el checkout…
                   </div>
                 ) : (
                   <div id="mercadopago-checkout" ref={checkoutContainerRef} className="mt-4 min-h-[200px]" />

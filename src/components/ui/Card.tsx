@@ -6,11 +6,13 @@ interface CardProps {
   children: React.ReactNode;
   className?: string;
   hover?: boolean;
+  id?: string;
 }
 
-export function Card({ children, className, hover }: CardProps) {
+export function Card({ children, className, hover, id }: CardProps) {
   return (
     <div
+      id={id}
       className={cn(
         'bg-deep-indigo/75 border border-inkline-violet/70 rounded-[35px] p-8',
         hover && 'hover:border-pulse-cobalt/60 transition-colors cursor-pointer',

@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import api, { extractData } from '@/lib/api';
-import { formatDate } from '@/lib/utils';
+import { formatDate, formatDateTime } from '@/lib/utils';
 import { FileText, Download, Pen, Loader2, Eye } from 'lucide-react';
 import type { Contrato } from '@/types';
 
@@ -121,12 +121,12 @@ export default function ContratosPage() {
                   </p>
                   {c.fecha_firma_cliente && (
                     <p className="text-xs text-green-400 mt-1">
-                      Firmado por cliente el {formatDate(c.fecha_firma_cliente)}
+                      Firmado por cliente el {formatDateTime(c.fecha_firma_cliente)}
                     </p>
                   )}
                   {c.fecha_firma_proveedor && (
                     <p className="text-xs text-green-400 mt-1">
-                      Firmado por proveedor el {formatDate(c.fecha_firma_proveedor)}
+                      Firmado por proveedor el {formatDateTime(c.fecha_firma_proveedor)}
                     </p>
                   )}
                 </div>
