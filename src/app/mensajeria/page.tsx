@@ -15,9 +15,9 @@ import { useConfigPublica } from '@/hooks/useConfigPublica';
 import {
   MessageSquare, Send, Plus, ArrowLeft, Clock, User,
   DollarSign, Check, CheckCheck, Loader2, X, Lock, BadgeCheck, Wallet,
-  FileText, PenLine, Eye, Handshake
+  FileText, PenLine, Eye, Handshake, Megaphone, AlertCircle, Star, Briefcase
 } from 'lucide-react';
-import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto, Contrato, HitoCuota, Transaccion } from '@/types';
+import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto, Contrato, HitoCuota, Transaccion, Valoracion } from '@/types';
 
 const UNIDADES_MEDIDA: { valor: string; etiqueta: string }[] = [
   { valor: 'hora', etiqueta: 'Por Hora' },
