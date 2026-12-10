@@ -14,8 +14,19 @@ const paso2Schema = z.object({
   cuit_cuil: z.string().optional(),
   categoria_iva: z.enum(['responsable_inscripto', 'monotributo', 'no_categorizado']).optional(),
   tipo_comercio: z.enum(['servicio', 'producto', 'mixto']).optional(),
-}).refine((data) => data.dni || data.cuit_cuil, {
+})
+.refine((data) => data.dni || data.cuit_cuil, {
   message: 'Debe proporcionar al menos DNI o CUIT/CUIL',
+  path: ['dni'],
+})
+.refine((data) => {
+  if (!data.dni || !data.cuit_cuil) return true;
+  const cuitDigitos = data.cuit_cuil.replace(/\D/g, '');
+  if (cuitDigitos.length !== 11) return true;
+  const dniDelCuit = cuitDigitos.slice(2, 10);
+  return data.dni === dniDelCuit;
+}, {
+  message: 'El DNI no coincide con el CUIT/CUIL (los 8 dígitos del medio del CUIT/CUIL deben ser el DNI)',
   path: ['dni'],
 });
 

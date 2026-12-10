@@ -160,6 +160,7 @@ export default function Paso3Contacto({
   const [buscandoCp, setBuscandoCp] = useState(false);
   const [avisoCp, setAvisoCp] = useState<string | null>(null);
   const [sugerenciasCp, setSugerenciasCp] = useState<ResultadoCodigoPostal[]>([]);
+  const [localidadesPorCp, setLocalidadesPorCp] = useState<ResultadoCodigoPostal[]>([]);
   const provinciaPrevia = useRef(provincia);
   const provinciaActual = useRef(provincia);
   const codigoPostalActual = useRef(codigoPostal);
@@ -317,6 +318,22 @@ export default function Paso3Contacto({
         const provinciaOpcion =
           buscarOpcion(provincias, resultado.provincia) ?? resultado.provincia;
 
+        const localidadesUnicas = resultados
+          .map((r) => r.localidad)
+          .filter((v, i, arr) => arr.indexOf(v) === i);
+
+        if (resultados.length > 1 && localidadesUnicas.length > 1) {
+          setLocalidadesPorCp(resultados);
+          setManualLocalidad(true);
+          setAvisoCp(
+            `Varias localidades comparten el código ${resultado.codigo_postal}. Seleccioná la tuya:`,
+          );
+          return;
+        }
+
+        setLocalidadesPorCp([]);
+        setAvisoCp(null);
+
         if (
           normalizarTexto(provinciaActual.current || '') ===
           normalizarTexto(resultado.provincia)
@@ -338,12 +355,6 @@ export default function Paso3Contacto({
             candidatas.length > 0 ? candidatas : null;
           setValue('provincia', provinciaOpcion, { shouldValidate: true });
         }
-
-        setAvisoCp(
-          resultados.length > 1
-            ? `Encontramos varias localidades para el código ${resultado.codigo_postal}. Verificá la provincia y la localidad.`
-            : null,
-        );
       } catch (err) {
         if (token !== cpLookupToken.current) return;
         setAvisoCp(
@@ -360,6 +371,23 @@ export default function Paso3Contacto({
       }
     },
     [provincias, setValue],
+  );
+
+  const seleccionarLocalidadPorCp = useCallback(
+    (seleccionado: ResultadoCodigoPostal) => {
+      setLocalidadesPorCp([]);
+      setAvisoCp(null);
+      setManualLocalidad(false);
+      setValue('localidad', seleccionado.localidad, { shouldValidate: true });
+      if (seleccionado.provincia && provinciaActual.current !== seleccionado.provincia) {
+        setValue('provincia', seleccionado.provincia, { shouldValidate: true });
+      }
+      if (seleccionado.codigo_postal) {
+        cpAutocompletado.current = seleccionado.codigo_postal;
+        setValue('codigo_postal', seleccionado.codigo_postal, { shouldValidate: true });
+      }
+    },
+    [setValue],
   );
 
   useEffect(() => {
@@ -592,6 +620,36 @@ export default function Paso3Contacto({
                   value={sugerencia.codigo_postal}
                 >
                   {sugerencia.codigo_postal} · {sugerencia.localidad}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {localidadesPorCp.length > 0 && (
+          <div className="mt-3">
+            <p className="mb-2 text-xs text-amber-400">
+              Varias localidades comparten este código postal. Elegí la tuya:
+            </p>
+            <select
+              className="w-full rounded-[35px] border border-inkline-violet bg-deep-indigo/80 px-5 py-3 text-base font-light text-pure-white focus:border-pulse-cobalt focus:outline-none focus:ring-2 focus:ring-pulse-cobalt/40"
+              value={localidad}
+              onChange={(event) => {
+                const valor = event.target.value;
+                if (!valor) return;
+                const seleccionado = localidadesPorCp.find(
+                  (s) => s.localidad === valor,
+                );
+                if (!seleccionado) return;
+                seleccionarLocalidadPorCp(seleccionado);
+              }}
+            >
+              <option value="">Seleccioná una localidad</option>
+              {localidadesPorCp.map((sugerencia) => (
+                <option key={sugerencia.localidad} value={sugerencia.localidad}>
+                  {sugerencia.localidad}
+                  {sugerencia.municipio ? ` (${sugerencia.municipio})` : ''}
+                  · {sugerencia.provincia}
                 </option>
               ))}
             </select>
