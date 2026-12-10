@@ -1,20 +1,40 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import Image from 'next/image';
 import Input from '@/components/ui/Input';
+import Textarea from '@/components/ui/Textarea';
 import Button from '@/components/ui/Button';
-import { FileText, Upload, Eye, CheckCircle, AlertCircle } from 'lucide-react';
+import api, { extractData, mensajeError } from '@/lib/api';
+import {
+  FileText,
+  Upload,
+  Eye,
+  CheckCircle,
+  AlertCircle,
+  ExternalLink,
+} from 'lucide-react';
+
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
 const paso5Schema = z.object({
-  documentacion_fiscal_url: z.string().url('URL inválida').min(1, 'La URL es obligatoria'),
+  documentacion_fiscal_url: z
+    .string()
+    .min(1, 'La documentación fiscal es obligatoria')
+    .url('URL inválida'),
   observaciones: z.string().max(500).optional(),
 });
 
-type Paso5Form = z.infer<typeof paso5Schema>;
+type Paso5FormValues = z.infer<typeof paso5Schema>;
+
+export type Paso5Form = {
+  documentacion_fiscal_url: string;
+  documentacion_fiscal_pdf: 'url' | 'pdf';
+  observaciones?: string;
+};
 
 interface Paso5DocumentacionFiscalProps {
   onNext: (data: Paso5Form) => Promise<void>;
@@ -29,19 +49,25 @@ export default function Paso5DocumentacionFiscal({
   initialData,
   disabled,
 }: Paso5DocumentacionFiscalProps) {
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [checkingUrl, setCheckingUrl] = useState(false);
-  const [urlValid, setUrlValid] = useState<'idle' | 'valid' | 'invalid'>('idle');
+  const [modo, setModo] = useState<'url' | 'pdf'>(
+    initialData?.documentacion_fiscal_pdf === 'pdf' ? 'pdf' : 'url',
+  );
+  const [archivoNombre, setArchivoNombre] = useState<string | null>(null);
+  const [subiendo, setSubiendo] = useState(false);
+  const [errorSubida, setErrorSubida] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
     register,
     control,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
-  } = useForm<Paso5Form>({
+  } = useForm<Paso5FormValues>({
     resolver: zodResolver(paso5Schema),
     defaultValues: {
-      ...initialData,
+      documentacion_fiscal_url: initialData?.documentacion_fiscal_url || '',
+      observaciones: initialData?.observaciones || '',
     },
     mode: 'onBlur',
   });
@@ -49,37 +75,64 @@ export default function Paso5DocumentacionFiscal({
   const url = useWatch({ control, name: 'documentacion_fiscal_url' });
   const observaciones = useWatch({ control, name: 'observaciones' });
 
-  const checkUrl = useCallback(async (value: string) => {
-    if (!value || !value.startsWith('http')) {
-      setUrlValid('idle');
-      setPreviewUrl(null);
+  const esPdf = /\.pdf($|\?)/i.test(url || '');
+
+  const cambiarModo = (nuevo: 'url' | 'pdf') => {
+    if (nuevo === modo) return;
+    setModo(nuevo);
+    setArchivoNombre(null);
+    setErrorSubida(null);
+    setValue('documentacion_fiscal_url', '', { shouldValidate: false });
+  };
+
+  const handleArchivoChange = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const archivo = event.target.files?.[0];
+    event.target.value = '';
+    if (!archivo) return;
+
+    const esPdfValido =
+      archivo.type === 'application/pdf' ||
+      archivo.name.toLowerCase().endsWith('.pdf');
+    if (!esPdfValido) {
+      setErrorSubida('El archivo debe ser un PDF');
       return;
     }
-    setCheckingUrl(true);
-    setUrlValid('idle');
-    try {
-      await fetch(value, { method: 'HEAD', mode: 'no-cors' });
-      setUrlValid('valid');
-      if (value.match(/\.(pdf|jpg|jpeg|png|webp)$/i)) {
-        setPreviewUrl(value);
-      } else {
-        setPreviewUrl(null);
-      }
-    } catch {
-      setUrlValid('invalid');
-      setPreviewUrl(null);
-    } finally {
-      setCheckingUrl(false);
+    if (archivo.size > MAX_PDF_BYTES) {
+      setErrorSubida('El PDF no puede superar los 10 MB');
+      return;
     }
-  }, []);
 
-  useEffect(() => {
-    const timer = setTimeout(() => checkUrl(url), 1000);
-    return () => clearTimeout(timer);
-  }, [url, checkUrl]);
+    setSubiendo(true);
+    setErrorSubida(null);
+    try {
+      const formData = new FormData();
+      formData.append('archivo', archivo);
+      const res = await api.post(
+        '/registro-proveedor/documentacion-fiscal/archivo',
+        formData,
+        { headers: { 'Content-Type': 'multipart/form-data' } },
+      );
+      const data = extractData<{ url?: string; nombre_archivo?: string }>(res);
+      if (!data?.url) {
+        throw new Error('El servidor no devolvió la URL del archivo');
+      }
+      setValue('documentacion_fiscal_url', data.url, { shouldValidate: true });
+      setArchivoNombre(data.nombre_archivo || archivo.name);
+    } catch (err) {
+      setErrorSubida(mensajeError(err, 'No se pudo subir el PDF'));
+    } finally {
+      setSubiendo(false);
+    }
+  };
 
-  const handleSubmitForm = async (data: Paso5Form) => {
-    await onNext(data);
+  const handleSubmitForm = async (data: Paso5FormValues) => {
+    await onNext({
+      documentacion_fiscal_url: data.documentacion_fiscal_url,
+      documentacion_fiscal_pdf: modo,
+      observaciones: data.observaciones || undefined,
+    });
   };
 
   return (
@@ -90,80 +143,181 @@ export default function Paso5DocumentacionFiscal({
         </Button>
       </div>
 
-      <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-4 mb-4">
-        <div className="flex items-center gap-2 text-slate-300 text-sm mb-3">
+      <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-4">
+        <div className="flex items-center gap-2 text-slate-300 text-sm mb-2">
           <FileText className="w-4 h-4" />
-          <span>Documentación fiscal requerida: Constancia de inscripción AFIP, DNI, y comprobante de domicilio</span>
+          <span>Documentación fiscal requerida: constancia de inscripción de ARCA (ex AFIP) o constancia de ANSES.</span>
         </div>
-        <p className="text-xs text-slate-500">Subí los archivos a tu almacenamiento (Google Drive, Dropbox, OneDrive, etc.) y pegá el enlace público aquí.</p>
+        <p className="text-xs text-slate-500">
+          Subí el PDF directamente (máximo 10 MB) o pegá el enlace público donde lo tengas alojado.
+        </p>
       </div>
 
-      <div className="relative">
-        <Input
-          label="URL de documentación fiscal *"
-          placeholder="https://drive.google.com/... o https://dropbox.com/..."
-          error={errors.documentacion_fiscal_url?.message}
-          {...register('documentacion_fiscal_url')}
-          disabled={disabled || isSubmitting}
-        />
-        {checkingUrl && (
-          <div className="absolute right-3 top-9 text-slate-400">
-            <Upload className="animate-spin w-5 h-5" />
-          </div>
-        )}
-        {urlValid === 'valid' && !checkingUrl && (
-          <div className="absolute right-3 top-9 text-green-400">
-            <CheckCircle className="w-5 h-5" />
-          </div>
-        )}
-        {urlValid === 'invalid' && !checkingUrl && (
-          <div className="absolute right-3 top-9 text-red-400">
-            <AlertCircle className="w-5 h-5" />
-          </div>
-        )}
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant={modo === 'url' ? 'primary' : 'outline'}
+          onClick={() => cambiarModo('url')}
+          disabled={disabled || isSubmitting || subiendo}
+        >
+          Pegar enlace
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={modo === 'pdf' ? 'primary' : 'outline'}
+          onClick={() => cambiarModo('pdf')}
+          disabled={disabled || isSubmitting || subiendo}
+        >
+          Subir PDF
+        </Button>
       </div>
 
-      {previewUrl && (
-        <div className="border border-slate-700 rounded-lg overflow-hidden">
-          <div className="flex items-center justify-between p-3 bg-slate-800 border-b border-slate-700">
-            <span className="text-sm text-slate-300">Vista previa</span>
-            <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:text-cyan-300 text-sm flex items-center gap-1">
-              <Eye className="w-3.5 h-3.5" />
-              Abrir
-            </a>
+      {modo === 'url' ? (
+        <>
+          <div className="relative">
+            <Input
+              label="URL de documentación fiscal *"
+              placeholder="https://drive.google.com/... o https://dropbox.com/..."
+              error={errors.documentacion_fiscal_url?.message}
+              {...register('documentacion_fiscal_url')}
+              disabled={disabled || isSubmitting}
+            />
+            {url && !errors.documentacion_fiscal_url && (
+              <div className="absolute right-4 top-10 text-green-400">
+                <CheckCircle className="w-5 h-5" />
+              </div>
+            )}
           </div>
-          <div className="aspect-video bg-slate-900 flex items-center justify-center">
-            {previewUrl.match(/\.(pdf)$/i) ? (
-              <FileText className="w-16 h-16 text-red-500" />
-            ) : (
+
+          {url && esPdf && (
+            <div className="border border-slate-700 rounded-lg overflow-hidden">
+              <div className="flex items-center justify-between p-3 bg-slate-800 border-b border-slate-700">
+                <span className="text-sm text-slate-300">Vista previa</span>
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cyan-400 hover:text-cyan-300 text-sm flex items-center gap-1"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Abrir PDF
+                </a>
+              </div>
+              <div className="aspect-video bg-slate-900 flex items-center justify-center">
+                <FileText className="w-16 h-16 text-red-500" />
+              </div>
+            </div>
+          )}
+
+          {url && !esPdf && /\.(jpg|jpeg|png|webp)($|\?)/i.test(url) && (
+            <div className="border border-slate-700 rounded-lg overflow-hidden">
               <Image
-                src={previewUrl}
-                alt="Preview"
+                src={url}
+                alt="Vista previa de la documentación"
                 width={800}
                 height={450}
                 unoptimized
-                className="max-w-full max-h-[400px] w-auto h-auto object-contain"
+                className="max-w-full max-h-[400px] w-auto h-auto object-contain mx-auto"
               />
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="space-y-3">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={handleArchivoChange}
+            disabled={disabled || isSubmitting || subiendo}
+          />
+
+          <div className="rounded-[28px] border border-dashed border-inkline-violet bg-deep-indigo/40 p-6 text-center space-y-3">
+            {subiendo ? (
+              <div className="flex flex-col items-center gap-2 text-slate-300">
+                <Upload className="w-6 h-6 animate-spin" />
+                <span className="text-sm">Subiendo PDF...</span>
+              </div>
+            ) : (
+              <>
+                <FileText className="w-8 h-8 text-cyan-400 mx-auto" />
+                <p className="text-sm text-slate-300">
+                  {archivoNombre || (url ? 'PDF cargado' : 'Adjuntá la constancia en PDF')}
+                </p>
+                <p className="text-xs text-slate-500">Formato PDF, hasta 10 MB</p>
+              </>
             )}
+
+            <div className="flex items-center justify-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={disabled || isSubmitting || subiendo}
+              >
+                <Upload className="w-4 h-4 mr-2" />
+                {url ? 'Reemplazar PDF' : 'Seleccionar PDF'}
+              </Button>
+              {url && !subiendo && (
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-cyan-400 hover:text-cyan-300 text-sm flex items-center gap-1"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  Ver PDF
+                </a>
+              )}
+            </div>
           </div>
+
+          {errors.documentacion_fiscal_url && (
+            <p className="text-sm text-red-400 pl-4">
+              {errors.documentacion_fiscal_url.message}
+            </p>
+          )}
         </div>
       )}
 
-      <textarea
-        {...register('observaciones')}
-        className="w-full px-4 py-2.5 bg-slate-800 border border-slate-600 rounded-lg text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500 focus:border-transparent min-h-[80px] resize-y"
-        placeholder="Observaciones adicionales (opcional)..."
-        maxLength={500}
-        disabled={disabled || isSubmitting}
-      />
-      <p className="text-xs text-slate-500 text-right">{observaciones?.length || 0}/500</p>
-      {errors.observaciones && <p className="text-sm text-red-400">{errors.observaciones.message}</p>}
+      {errorSubida && (
+        <div className="flex items-center gap-2 text-sm text-red-400">
+          <AlertCircle className="w-4 h-4" />
+          <span>{errorSubida}</span>
+        </div>
+      )}
+
+      <div>
+        <label className="block text-sm font-medium text-slate-300 mb-1">
+          Observaciones
+        </label>
+        <Textarea
+          {...register('observaciones')}
+          placeholder="Observaciones adicionales (opcional)..."
+          maxLength={500}
+          disabled={disabled || isSubmitting}
+        />
+        <p className="text-xs text-slate-500 text-right">
+          {observaciones?.length || 0}/500
+        </p>
+        {errors.observaciones && (
+          <p className="text-sm text-red-400">{errors.observaciones.message}</p>
+        )}
+      </div>
 
       <div className="flex justify-end gap-3 pt-2">
         <Button type="button" variant="secondary" onClick={onBack} disabled={disabled || isSubmitting}>
           Volver
         </Button>
-        <Button type="submit" isLoading={isSubmitting} disabled={disabled}>
+        <Button
+          type="submit"
+          isLoading={isSubmitting || subiendo}
+          disabled={disabled || subiendo || !url}
+        >
           Continuar
         </Button>
       </div>

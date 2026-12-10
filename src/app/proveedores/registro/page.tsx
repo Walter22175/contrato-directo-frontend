@@ -100,12 +100,13 @@ export default function RegistroProveedorPage() {
   const handleComplete = useCallback(async (data: Record<string, unknown>) => {
     try {
       setWizardData(prev => ({ ...prev, paso6: data }));
+      await guardarPaso(6, data);
       await completarRegistro(data);
       setShowSUS(true);
     } catch (err) {
       console.error('Error completando registro:', err);
     }
-  }, [completarRegistro]);
+  }, [guardarPaso, completarRegistro]);
 
   const handleCancel = useCallback(async () => {
     if (!confirm('¿Cancelar registro? Se perderá el progreso.')) return;

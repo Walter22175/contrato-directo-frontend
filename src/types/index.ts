@@ -8,6 +8,13 @@ export interface Usuario {
   dni?: string;
   telefono?: string;
   direccion?: string;
+  calle?: string;
+  numero?: string;
+  piso?: string;
+  departamento?: string;
+  codigo_postal?: string;
+  localidad?: string;
+  provincia?: string;
   estado: 'activo' | 'suspendido' | 'cancelado' | 'pendiente';
   email_verificado: boolean;
   fecha_registro: string;

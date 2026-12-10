@@ -338,6 +338,16 @@ export default function HomePage() {
                   </span>
                 ))}
               </div>
+
+              <Link
+                href="/proveedores/convertir?paso=2"
+                className="mt-6 inline-flex"
+              >
+                <Button size="lg">
+                  Quiero ser Proveedor
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </Link>
             </div>
 
             {/* Escultura de vidrio / panel de producto */}

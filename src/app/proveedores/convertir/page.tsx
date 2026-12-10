@@ -51,18 +51,29 @@ interface Paso2Data {
 
 interface Paso3Data {
   direccion?: string;
+  calle?: string;
+  numero?: string;
+  piso?: string;
+  departamento?: string;
+  codigo_postal?: string;
+  localidad?: string;
+  provincia?: string;
   telefono?: string;
   sitio_web?: string;
 }
 
 interface Paso4Data {
   rubro_principal?: string;
+  id_categoria?: number;
+  id_servicio?: number;
+  todos_servicios?: boolean;
   descripcion?: string;
   redes_sociales?: Record<string, string>;
 }
 
 interface Paso5Data {
   documentacion_fiscal_url?: string;
+  documentacion_fiscal_pdf?: 'url' | 'pdf';
   observaciones?: string;
 }
 
@@ -126,6 +137,7 @@ export default function ConvertirProveedorPage() {
   const [saving, setSaving] = useState(false);
   const [showSUS, setShowSUS] = useState(false);
   const [errorCompleting, setErrorCompleting] = useState<string | null>(null);
+  const [prefillListo, setPrefillListo] = useState(false);
   const wizardRef = useRef<WizardState>({});
 
   useEffect(() => {
@@ -144,7 +156,10 @@ export default function ConvertirProveedorPage() {
     }
     limpiarDestinoPostLogin();
     const idUsuario = user?.id_usuario;
-    if (!idUsuario) return;
+    if (!idUsuario) {
+      setPrefillListo(true);
+      return;
+    }
 
     const buildPrefilledData = (data: Partial<Usuario>) => {
       const prefilled: WizardState = {
@@ -164,6 +179,13 @@ export default function ConvertirProveedorPage() {
         },
         paso3: {
           direccion: data.direccion || '',
+          calle: data.calle || '',
+          numero: data.numero || '',
+          piso: data.piso || '',
+          departamento: data.departamento || '',
+          codigo_postal: data.codigo_postal || '',
+          localidad: data.localidad || '',
+          provincia: data.provincia || '',
           telefono: data.telefono || '',
           sitio_web: '',
         },
@@ -174,6 +196,7 @@ export default function ConvertirProveedorPage() {
         },
         paso5: {
           documentacion_fiscal_url: '',
+          documentacion_fiscal_pdf: 'url',
           observaciones: '',
         },
         paso6: {
@@ -191,6 +214,8 @@ export default function ConvertirProveedorPage() {
         buildPrefilledData(data);
       } catch (err) {
         console.error('Error fetching client data:', err);
+      } finally {
+        setPrefillListo(true);
       }
     };
 
@@ -224,13 +249,26 @@ export default function ConvertirProveedorPage() {
       const w = wizardRef.current;
       const dto = {
         rubro_principal: w.paso4?.rubro_principal || '',
+        id_categoria: w.paso4?.id_categoria,
+        id_servicio: w.paso4?.id_servicio,
+        todos_servicios: w.paso4?.todos_servicios,
         cuit_cuil: (w.paso2?.cuit_cuil || '').replace(/\D/g, ''),
         descripcion: w.paso4?.descripcion || '',
+        sitio_web: w.paso3?.sitio_web,
+        redes_sociales: w.paso4?.redes_sociales,
         documentacion_fiscal_url: w.paso5?.documentacion_fiscal_url || '',
+        documentacion_fiscal_pdf: w.paso5?.documentacion_fiscal_pdf || 'url',
         avales: data.avales || [],
         dni: (w.paso2?.dni || '').replace(/\D/g, ''),
         telefono: w.paso3?.telefono,
         direccion: w.paso3?.direccion,
+        calle: w.paso3?.calle,
+        numero: w.paso3?.numero,
+        piso: w.paso3?.piso,
+        departamento: w.paso3?.departamento,
+        codigo_postal: w.paso3?.codigo_postal,
+        localidad: w.paso3?.localidad,
+        provincia: w.paso3?.provincia,
       };
       await api.post('/usuarios/convertir-proveedor', dto);
       setShowSUS(true);
@@ -272,7 +310,7 @@ export default function ConvertirProveedorPage() {
 
   const progress = (pasoActual / 6) * 100;
 
-  if (isLoading || !isAuthenticated) {
+  if (isLoading || !isAuthenticated || !prefillListo) {
     return (
       <main className="flex-1">
         <div className="flex min-h-[50vh] items-center justify-center">

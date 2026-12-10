@@ -1,18 +1,39 @@
 'use client';
 
-import { useForm } from 'react-hook-form';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import Input from '@/components/ui/Input';
+import Select from '@/components/ui/Select';
+import TelefonoInput from '@/components/ui/TelefonoInput';
 import Button from '@/components/ui/Button';
+import api, { extractData, mensajeError } from '@/lib/api';
 
 const paso3Schema = z.object({
-  direccion: z.string().min(5, 'Dirección muy corta').max(255),
+  calle: z.string().min(2, 'Ingresá la calle').max(255),
+  numero: z.string().min(1, 'Ingresá el número').max(20),
+  piso: z.string().max(20).optional(),
+  departamento: z.string().max(50).optional(),
+  codigo_postal: z.string().min(3, 'Código postal inválido').max(10),
+  provincia: z.string().min(1, 'Seleccioná la provincia'),
+  localidad: z.string().min(1, 'Seleccioná la localidad'),
   telefono: z.string().min(8, 'Teléfono inválido').max(20),
   sitio_web: z.string().url('URL inválida').optional().or(z.literal('')),
 });
 
-type Paso3Form = z.infer<typeof paso3Schema>;
+export type Paso3Form = {
+  direccion: string;
+  calle: string;
+  numero: string;
+  piso?: string;
+  departamento?: string;
+  codigo_postal: string;
+  localidad: string;
+  provincia: string;
+  telefono: string;
+  sitio_web?: string;
+};
 
 interface Paso3ContactoProps {
   onNext: (data: Paso3Form) => Promise<void>;
@@ -21,22 +42,447 @@ interface Paso3ContactoProps {
   disabled?: boolean;
 }
 
-export default function Paso3Contacto({ onNext, onBack, initialData, disabled }: Paso3ContactoProps) {
+interface OpcionGeografica {
+  id: string;
+  nombre: string;
+}
+
+interface RespuestaLista<T> {
+  data?: T[];
+}
+
+interface ResultadoCodigoPostal {
+  codigo_postal: string;
+  provincia: string;
+  localidad: string;
+  municipio?: string | null;
+  departamento?: string | null;
+}
+
+function extraerLista<T>(respuesta: { data: unknown }): T[] {
+  const raw = extractData<RespuestaLista<T> | T[]>(respuesta);
+  if (Array.isArray(raw)) return raw;
+  return raw?.data ?? [];
+}
+
+function normalizarTexto(valor: string): string {
+  return valor
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function buscarOpcion(
+  opciones: OpcionGeografica[],
+  valor?: string | null,
+): string | null {
+  if (!valor) return null;
+  const objetivo = normalizarTexto(valor);
+  if (!objetivo) return null;
+
+  const exacta = opciones.find(
+    (opcion) => normalizarTexto(opcion.nombre) === objetivo,
+  );
+  if (exacta) return exacta.nombre;
+
+  const parcial = opciones.find((opcion) => {
+    const nombre = normalizarTexto(opcion.nombre);
+    return nombre.includes(objetivo) || objetivo.includes(nombre);
+  });
+  return parcial?.nombre ?? null;
+}
+
+function extraerCodigoPostal(valor: string): string | null {
+  const coincidencia = (valor || '').toUpperCase().match(/\d{4}/);
+  return coincidencia ? coincidencia[0] : null;
+}
+
+function componerDireccion(datos: {
+  calle: string;
+  numero: string;
+  piso?: string;
+  departamento?: string;
+  codigo_postal: string;
+  localidad: string;
+  provincia: string;
+}): string {
+  const linea = [`${datos.calle} ${datos.numero}`.trim()];
+  if (datos.piso) linea.push(`Piso ${datos.piso}`);
+  if (datos.departamento) linea.push(`Dpto ${datos.departamento}`);
+  const resto = [datos.localidad, datos.provincia].filter(Boolean).join(', ');
+  const codigoPostal = datos.codigo_postal ? ` (CP ${datos.codigo_postal})` : '';
+  return `${linea.join(' ')}, ${resto}${codigoPostal}`.slice(0, 255);
+}
+
+export default function Paso3Contacto({
+  onNext,
+  onBack,
+  initialData,
+  disabled,
+}: Paso3ContactoProps) {
   const {
     register,
+    control,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
-  } = useForm<Paso3Form>({
+  } = useForm<z.infer<typeof paso3Schema>>({
     resolver: zodResolver(paso3Schema),
     defaultValues: {
-      ...initialData,
+      calle: initialData?.calle || '',
+      numero: initialData?.numero || '',
+      piso: initialData?.piso || '',
+      departamento: initialData?.departamento || '',
+      codigo_postal: initialData?.codigo_postal || '',
+      provincia: initialData?.provincia || '',
+      localidad: initialData?.localidad || '',
+      telefono: initialData?.telefono || '',
+      sitio_web: initialData?.sitio_web || '',
     },
     mode: 'onBlur',
   });
 
-  const handleSubmitForm = async (data: Paso3Form) => {
-    await onNext(data);
+  const provincia = useWatch({ control, name: 'provincia' });
+  const localidad = useWatch({ control, name: 'localidad' });
+  const codigoPostal = useWatch({ control, name: 'codigo_postal' });
+  const telefono = useWatch({ control, name: 'telefono' });
+
+  const [provincias, setProvincias] = useState<OpcionGeografica[]>([]);
+  const [cargandoProvincias, setCargandoProvincias] = useState(true);
+  const [errorProvincias, setErrorProvincias] = useState<string | null>(null);
+  const [localidades, setLocalidades] = useState<OpcionGeografica[]>([]);
+  const [cargandoLocalidades, setCargandoLocalidades] = useState(false);
+  const [errorLocalidades, setErrorLocalidades] = useState<string | null>(null);
+  const [reintentoLocalidades, setReintentoLocalidades] = useState(0);
+  const [manualLocalidad, setManualLocalidad] = useState(false);
+  const [buscandoCp, setBuscandoCp] = useState(false);
+  const [avisoCp, setAvisoCp] = useState<string | null>(null);
+  const [sugerenciasCp, setSugerenciasCp] = useState<ResultadoCodigoPostal[]>([]);
+  const provinciaPrevia = useRef(provincia);
+  const provinciaActual = useRef(provincia);
+  const codigoPostalActual = useRef(codigoPostal);
+  const localidadesActuales = useRef<OpcionGeografica[]>([]);
+  const pendienteLocalidad = useRef<string[] | null>(null);
+  const cpAutocompletado = useRef<string | null>(null);
+  const cpLookupEnCurso = useRef(false);
+  const cpLookupToken = useRef(0);
+  const localidadLookupToken = useRef(0);
+
+  const cargarProvincias = useCallback(async () => {
+    setCargandoProvincias(true);
+    setErrorProvincias(null);
+    try {
+      const res = await api.get('/georef/provincias');
+      setProvincias(extraerLista<OpcionGeografica>(res));
+    } catch (err) {
+      setProvincias([]);
+      setErrorProvincias(
+        mensajeError(err, 'No se pudieron cargar las provincias'),
+      );
+    } finally {
+      setCargandoProvincias(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarProvincias();
+  }, [cargarProvincias]);
+
+  useEffect(() => {
+    provinciaActual.current = provincia;
+  }, [provincia]);
+
+  useEffect(() => {
+    codigoPostalActual.current = codigoPostal;
+  }, [codigoPostal]);
+
+  useEffect(() => {
+    if (manualLocalidad || cargandoLocalidades || errorLocalidades) return;
+    if (!localidad || localidades.length === 0) return;
+    if (!buscarOpcion(localidades, localidad)) {
+      setManualLocalidad(true);
+    }
+  }, [
+    localidad,
+    localidades,
+    manualLocalidad,
+    cargandoLocalidades,
+    errorLocalidades,
+  ]);
+
+  useEffect(() => {
+    let activo = true;
+
+    if (provinciaPrevia.current !== provincia) {
+      provinciaPrevia.current = provincia;
+      setManualLocalidad(false);
+      setSugerenciasCp([]);
+      setValue('localidad', '');
+    }
+
+    if (!provincia) {
+      setLocalidades([]);
+      localidadesActuales.current = [];
+      setErrorLocalidades(null);
+      return;
+    }
+
+    setCargandoLocalidades(true);
+    setErrorLocalidades(null);
+
+    api
+      .get('/georef/municipios', { params: { provincia } })
+      .then((res) => {
+        if (!activo) return;
+        const lista = extraerLista<OpcionGeografica>(res);
+        setLocalidades(lista);
+        localidadesActuales.current = lista;
+
+        const pendientes = pendienteLocalidad.current;
+        if (pendientes && pendientes.length > 0) {
+          const opcion = pendientes
+            .map((candidata) => buscarOpcion(lista, candidata))
+            .find((valor): valor is string => Boolean(valor));
+          if (opcion) {
+            setManualLocalidad(false);
+            setValue('localidad', opcion, { shouldValidate: true });
+          } else {
+            setManualLocalidad(true);
+            setValue('localidad', pendientes[0], { shouldValidate: true });
+          }
+          pendienteLocalidad.current = null;
+        }
+      })
+      .catch((err) => {
+        if (!activo) return;
+        setLocalidades([]);
+        localidadesActuales.current = [];
+        setErrorLocalidades(
+          mensajeError(err, 'No se pudieron cargar las localidades'),
+        );
+
+        const pendientes = pendienteLocalidad.current;
+        if (pendientes && pendientes.length > 0) {
+          setManualLocalidad(true);
+          setValue('localidad', pendientes[0], { shouldValidate: true });
+          pendienteLocalidad.current = null;
+        }
+      })
+      .finally(() => {
+        if (activo) setCargandoLocalidades(false);
+      });
+
+    return () => {
+      activo = false;
+    };
+  }, [provincia, reintentoLocalidades, setValue]);
+
+  const buscarDatosPorCodigoPostal = useCallback(
+    async (valorCodigoPostal: string) => {
+      const codigo = extraerCodigoPostal(valorCodigoPostal);
+      if (!codigo) return;
+
+      const token = ++cpLookupToken.current;
+      cpLookupEnCurso.current = true;
+      setBuscandoCp(true);
+      setAvisoCp(null);
+      setSugerenciasCp([]);
+
+      try {
+        const res = await api.get('/georef/codigo-postal', {
+          params: { cp: codigo },
+        });
+        if (token !== cpLookupToken.current) return;
+
+        const resultados = extraerLista<ResultadoCodigoPostal>(res);
+        if (resultados.length === 0) {
+          setAvisoCp(
+            'No encontramos ese código postal. Completá la provincia y la localidad manualmente.',
+          );
+          return;
+        }
+
+        const provinciaNormalizada = normalizarTexto(
+          provinciaActual.current || '',
+        );
+        const resultado =
+          resultados.find(
+            (item) => normalizarTexto(item.provincia) === provinciaNormalizada,
+          ) ?? resultados[0];
+        const candidatas = [resultado.localidad, resultado.municipio].filter(
+          (valor): valor is string => Boolean(valor),
+        );
+        const provinciaOpcion =
+          buscarOpcion(provincias, resultado.provincia) ?? resultado.provincia;
+
+        if (
+          normalizarTexto(provinciaActual.current || '') ===
+          normalizarTexto(resultado.provincia)
+        ) {
+          const opcionLocalidad = candidatas
+            .map((candidata) =>
+              buscarOpcion(localidadesActuales.current, candidata),
+            )
+            .find((valor): valor is string => Boolean(valor));
+          if (opcionLocalidad) {
+            setManualLocalidad(false);
+            setValue('localidad', opcionLocalidad, { shouldValidate: true });
+          } else if (candidatas.length > 0) {
+            setManualLocalidad(true);
+            setValue('localidad', candidatas[0], { shouldValidate: true });
+          }
+        } else {
+          pendienteLocalidad.current =
+            candidatas.length > 0 ? candidatas : null;
+          setValue('provincia', provinciaOpcion, { shouldValidate: true });
+        }
+
+        setAvisoCp(
+          resultados.length > 1
+            ? `Encontramos varias localidades para el código ${resultado.codigo_postal}. Verificá la provincia y la localidad.`
+            : null,
+        );
+      } catch (err) {
+        if (token !== cpLookupToken.current) return;
+        setAvisoCp(
+          mensajeError(
+            err,
+            'No pudimos validar el código postal. Completá provincia y localidad manualmente.',
+          ),
+        );
+      } finally {
+        if (token === cpLookupToken.current) {
+          setBuscandoCp(false);
+          cpLookupEnCurso.current = false;
+        }
+      }
+    },
+    [provincias, setValue],
+  );
+
+  useEffect(() => {
+    const valor = (codigoPostal || '').trim();
+    const codigo = extraerCodigoPostal(valor);
+    if (!codigo) {
+      setAvisoCp(null);
+      setSugerenciasCp([]);
+      return;
+    }
+    if (valor === cpAutocompletado.current) return;
+
+    setAvisoCp(null);
+    setSugerenciasCp([]);
+
+    const timeout = window.setTimeout(() => {
+      buscarDatosPorCodigoPostal(valor);
+    }, 600);
+    return () => window.clearTimeout(timeout);
+  }, [codigoPostal, buscarDatosPorCodigoPostal]);
+
+  const buscarCodigoPorLocalidad = useCallback(
+    async (provinciaSeleccionada: string, localidadSeleccionada: string) => {
+      if (cpLookupEnCurso.current) return;
+
+      const token = ++localidadLookupToken.current;
+      try {
+        const res = await api.get('/georef/codigo-postal', {
+          params: {
+            provincia: provinciaSeleccionada,
+            localidad: localidadSeleccionada,
+          },
+        });
+        if (token !== localidadLookupToken.current) return;
+
+        const resultados = extraerLista<ResultadoCodigoPostal>(res).filter(
+          (item) => item.codigo_postal,
+        );
+        if (resultados.length === 0) {
+          setSugerenciasCp([]);
+          return;
+        }
+
+        const codigoActual = extraerCodigoPostal(
+          codigoPostalActual.current || '',
+        );
+        if (
+          codigoActual &&
+          resultados.some((item) => item.codigo_postal === codigoActual)
+        ) {
+          setSugerenciasCp([]);
+          return;
+        }
+
+        const codigo = resultados[0].codigo_postal;
+        cpAutocompletado.current = codigo;
+        setValue('codigo_postal', codigo, { shouldValidate: true });
+
+        if (resultados.length === 1) {
+          setSugerenciasCp([]);
+          setAvisoCp(null);
+          return;
+        }
+
+        setSugerenciasCp(resultados);
+        setAvisoCp(null);
+      } catch {
+        setSugerenciasCp([]);
+      }
+    },
+    [setValue],
+  );
+
+  useEffect(() => {
+    if (!provincia || !localidad) return;
+    if (cpLookupEnCurso.current) return;
+
+    const timeout = window.setTimeout(() => {
+      buscarCodigoPorLocalidad(provincia, localidad);
+    }, 500);
+    return () => window.clearTimeout(timeout);
+  }, [provincia, localidad, buscarCodigoPorLocalidad]);
+
+  const handleSubmitForm = async (
+    data: z.infer<typeof paso3Schema>,
+  ) => {
+    await onNext({
+      ...data,
+      piso: data.piso || undefined,
+      departamento: data.departamento || undefined,
+      sitio_web: data.sitio_web || undefined,
+      direccion: componerDireccion(data),
+    });
   };
+
+  const opcionesProvincias = provincias.map((p) => ({
+    value: p.nombre,
+    label: p.nombre,
+  }));
+
+  const opcionesLocalidades = localidades.map((l) => ({
+    value: l.nombre,
+    label: l.nombre,
+  }));
+
+  const placeholderProvincia = cargandoProvincias
+    ? 'Cargando provincias...'
+    : errorProvincias
+      ? 'No se pudieron cargar las provincias'
+      : 'Seleccioná la provincia';
+
+  const placeholderLocalidad = !provincia
+    ? 'Seleccioná primero la provincia'
+    : cargandoLocalidades
+      ? 'Cargando localidades...'
+      : errorLocalidades
+        ? 'No se pudieron cargar las localidades'
+        : 'Seleccioná la localidad';
+
+  const usarLocalidadManual =
+    Boolean(provincia) &&
+    !cargandoLocalidades &&
+    (Boolean(errorLocalidades) || localidades.length === 0 || manualLocalidad);
 
   return (
     <form onSubmit={handleSubmit(handleSubmitForm)} className="space-y-5" autoComplete="off">
@@ -46,36 +492,223 @@ export default function Paso3Contacto({ onNext, onBack, initialData, disabled }:
         </Button>
       </div>
 
-      <Input
-        label="Dirección completa *"
-        placeholder="Av. Corrientes 1234, CABA"
-        error={errors.direccion?.message}
-        {...register('direccion')}
-        disabled={disabled || isSubmitting}
-        maxLength={255}
-      />
+      <div>
+        <p className="text-sm font-medium text-slate-300 mb-3">Dirección</p>
+        <div className="grid gap-4 sm:grid-cols-6">
+          <div className="sm:col-span-4">
+            <Input
+              label="Calle *"
+              placeholder="Av. Corrientes"
+              error={errors.calle?.message}
+              {...register('calle')}
+              disabled={disabled || isSubmitting}
+              maxLength={255}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Input
+              label="Número *"
+              placeholder="1234"
+              error={errors.numero?.message}
+              {...register('numero')}
+              disabled={disabled || isSubmitting}
+              maxLength={20}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Input
+              label="Piso"
+              placeholder="3"
+              error={errors.piso?.message}
+              {...register('piso')}
+              disabled={disabled || isSubmitting}
+              maxLength={20}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Input
+              label="Depto"
+              placeholder="B"
+              error={errors.departamento?.message}
+              {...register('departamento')}
+              disabled={disabled || isSubmitting}
+              maxLength={50}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Input
+              label="Código postal *"
+              placeholder="1043"
+              inputMode="numeric"
+              error={errors.codigo_postal?.message}
+              {...register('codigo_postal')}
+              disabled={disabled || isSubmitting}
+              maxLength={10}
+            />
+            {buscandoCp && (
+              <p className="mt-2 pl-4 text-xs text-cyan-300">
+                Buscando provincia y localidad...
+              </p>
+            )}
+            {!buscandoCp && avisoCp && (
+              <p className="mt-2 pl-4 text-xs text-amber-400">{avisoCp}</p>
+            )}
+          </div>
+        </div>
+
+        {sugerenciasCp.length > 0 && (
+          <div className="mt-3">
+            <p className="mb-2 text-xs text-amber-400">
+              Encontramos varios códigos postales para esa localidad. Elegí el
+              que corresponda:
+            </p>
+            <select
+              className="w-full rounded-[35px] border border-inkline-violet bg-deep-indigo/80 px-5 py-3 text-base font-light text-pure-white focus:border-pulse-cobalt focus:outline-none focus:ring-2 focus:ring-pulse-cobalt/40"
+              value={
+                sugerenciasCp.some(
+                  (sugerencia) => sugerencia.codigo_postal === codigoPostal,
+                )
+                  ? codigoPostal ?? ''
+                  : ''
+              }
+              onChange={(event) => {
+                const seleccionado = sugerenciasCp.find(
+                  (sugerencia) =>
+                    sugerencia.codigo_postal === event.target.value,
+                );
+                if (!seleccionado) return;
+                cpAutocompletado.current = seleccionado.codigo_postal;
+                setValue('codigo_postal', seleccionado.codigo_postal, {
+                  shouldValidate: true,
+                });
+                setSugerenciasCp([]);
+                setAvisoCp(null);
+              }}
+            >
+              <option value="">Seleccioná un código postal</option>
+              {sugerenciasCp.map((sugerencia) => (
+                <option
+                  key={`${sugerencia.codigo_postal}-${sugerencia.localidad}-${sugerencia.municipio ?? ''}`}
+                  value={sugerencia.codigo_postal}
+                >
+                  {sugerencia.codigo_postal} · {sugerencia.localidad}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="relative">
-          <Input
-            label="Teléfono *"
-            placeholder="+54 11 1234-5678"
-            error={errors.telefono?.message}
-            {...register('telefono')}
-            disabled={disabled || isSubmitting}
-            maxLength={20}
-          />
+        <Select
+          label="Provincia *"
+          options={opcionesProvincias}
+          placeholder={placeholderProvincia}
+          error={errors.provincia?.message}
+          {...register('provincia')}
+          disabled={disabled || isSubmitting || cargandoProvincias || provincias.length === 0}
+        />
+        <div>
+          {usarLocalidadManual ? (
+            <Input
+              label="Localidad / Municipio / Departamento *"
+              placeholder="Ingresala manualmente"
+              error={errors.localidad?.message}
+              {...register('localidad')}
+              disabled={disabled || isSubmitting}
+              maxLength={100}
+            />
+          ) : (
+            <Select
+              label="Localidad / Municipio / Departamento *"
+              options={opcionesLocalidades}
+              placeholder={placeholderLocalidad}
+              error={errors.localidad?.message}
+              {...register('localidad')}
+              disabled={
+                disabled ||
+                isSubmitting ||
+                !provincia ||
+                cargandoLocalidades ||
+                localidades.length === 0
+              }
+            />
+          )}
+
+          {provincia &&
+            !cargandoLocalidades &&
+            !errorLocalidades &&
+            localidades.length > 0 && (
+              <div className="mt-2 pl-1">
+                <button
+                  type="button"
+                  className="text-xs text-cyan-400 underline hover:text-cyan-300"
+                  onClick={() => {
+                    setManualLocalidad((valor) => !valor);
+                    setValue('localidad', '');
+                  }}
+                >
+                  {manualLocalidad
+                    ? 'Elegir la localidad de la lista'
+                    : '¿No encontrás tu localidad? Ingresala manualmente'}
+                </button>
+              </div>
+            )}
         </div>
-        <div className="relative">
-          <Input
-            label="Sitio web"
-            placeholder="https://miservicios.com"
-            error={errors.sitio_web?.message}
-            {...register('sitio_web')}
-            disabled={disabled || isSubmitting}
-            maxLength={255}
-          />
+      </div>
+
+      {errorProvincias && (
+        <div className="flex items-center gap-3 text-sm text-red-400">
+          <span>{errorProvincias}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={cargarProvincias}>
+            Reintentar
+          </Button>
         </div>
+      )}
+
+      {errorLocalidades && (
+        <div className="flex items-center gap-3 text-sm text-red-400">
+          <span>{errorLocalidades}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setReintentoLocalidades((valor) => valor + 1)}
+          >
+            Reintentar
+          </Button>
+        </div>
+      )}
+
+      {!cargandoLocalidades &&
+        !errorLocalidades &&
+        provincia &&
+        localidades.length === 0 &&
+        !disabled && (
+          <p className="text-sm text-amber-400">
+            No encontramos localidades para la provincia seleccionada.
+          </p>
+        )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TelefonoInput
+          label="Teléfono *"
+          placeholder="11 1234 5678"
+          value={telefono || ''}
+          onChange={(valor) =>
+            setValue('telefono', valor, { shouldValidate: Boolean(errors.telefono) })
+          }
+          error={errors.telefono?.message}
+          disabled={disabled || isSubmitting}
+        />
+        <Input
+          label="Sitio web"
+          placeholder="https://miservicios.com"
+          error={errors.sitio_web?.message}
+          {...register('sitio_web')}
+          disabled={disabled || isSubmitting}
+          maxLength={255}
+        />
       </div>
 
       <div className="flex justify-end gap-3 pt-2">

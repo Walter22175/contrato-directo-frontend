@@ -68,7 +68,10 @@ export default function Paso2DatosFiscales({
   } = useForm<Paso2Form>({
     resolver: zodResolver(paso2Schema),
     defaultValues: {
-      ...initialData,
+      dni: initialData?.dni ?? '',
+      cuit_cuil: initialData?.cuit_cuil ?? '',
+      categoria_iva: initialData?.categoria_iva,
+      tipo_comercio: initialData?.tipo_comercio,
     },
     mode: 'onBlur',
   });
