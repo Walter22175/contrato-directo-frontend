@@ -20,6 +20,25 @@ const paso3Schema = z.object({
   localidad: z.string().min(1, 'Seleccioná la localidad'),
   telefono: z.string().min(8, 'Teléfono inválido').max(20),
   sitio_web: z.string().url('URL inválida').optional().or(z.literal('')),
+}).refine(async (data) => {
+  const cp = extraerCodigoPostal(data.codigo_postal);
+  if (!cp) return true;
+  try {
+    const res = await api.get('/georef/validar-direccion', {
+      params: {
+        cp,
+        provincia: data.provincia,
+        localidad: data.localidad,
+      },
+    });
+    const resultado = extractData<{ valido: boolean; mensaje?: string }>(res);
+    return resultado?.valido !== false;
+  } catch {
+    return true;
+  }
+}, {
+  message: 'La dirección, código postal, provincia y localidad no coinciden. Verificá los datos.',
+  path: ['localidad'],
 });
 
 export type Paso3Form = {
@@ -161,6 +180,7 @@ export default function Paso3Contacto({
   const [avisoCp, setAvisoCp] = useState<string | null>(null);
   const [sugerenciasCp, setSugerenciasCp] = useState<ResultadoCodigoPostal[]>([]);
   const [localidadesPorCp, setLocalidadesPorCp] = useState<ResultadoCodigoPostal[]>([]);
+  const [esCaba, setEsCaba] = useState(false);
   const provinciaPrevia = useRef(provincia);
   const provinciaActual = useRef(provincia);
   const codigoPostalActual = useRef(codigoPostal);
@@ -200,6 +220,10 @@ export default function Paso3Contacto({
   }, [codigoPostal]);
 
   useEffect(() => {
+    setEsCaba(normalizarTexto(provincia) === 'ciudad autonoma de buenos aires');
+  }, [provincia]);
+
+  useEffect(() => {
     if (manualLocalidad || cargandoLocalidades || errorLocalidades) return;
     if (!localidad || localidades.length === 0) return;
     if (!buscarOpcion(localidades, localidad)) {
@@ -220,6 +244,7 @@ export default function Paso3Contacto({
       provinciaPrevia.current = provincia;
       setManualLocalidad(false);
       setSugerenciasCp([]);
+      setLocalidadesPorCp([]);
       setValue('localidad', '');
     }
 
@@ -290,6 +315,7 @@ export default function Paso3Contacto({
       setBuscandoCp(true);
       setAvisoCp(null);
       setSugerenciasCp([]);
+      setLocalidadesPorCp([]);
 
       try {
         const res = await api.get('/georef/codigo-postal', {
@@ -308,36 +334,29 @@ export default function Paso3Contacto({
         const provinciaNormalizada = normalizarTexto(
           provinciaActual.current || '',
         );
-        const resultado =
-          resultados.find(
-            (item) => normalizarTexto(item.provincia) === provinciaNormalizada,
-          ) ?? resultados[0];
-        const candidatas = [resultado.localidad, resultado.municipio].filter(
-          (valor): valor is string => Boolean(valor),
+
+        const resultadosProvincia = resultados.filter(
+          (item) => normalizarTexto(item.provincia) === provinciaNormalizada,
         );
-        const provinciaOpcion =
-          buscarOpcion(provincias, resultado.provincia) ?? resultado.provincia;
 
-        const localidadesUnicas = resultados
-          .map((r) => r.localidad)
-          .filter((v, i, arr) => arr.indexOf(v) === i);
-
-        if (resultados.length > 1 && localidadesUnicas.length > 1) {
-          setLocalidadesPorCp(resultados);
-          setManualLocalidad(true);
-          setAvisoCp(
-            `Varias localidades comparten el código ${resultado.codigo_postal}. Seleccioná la tuya:`,
-          );
+        if (esCaba) {
+          const resultado = resultados[0];
+          setAvisoCp(null);
+          setLocalidadesPorCp([]);
+          const localidadCaba = resultado.localidad || 'Ciudad Autónoma de Buenos Aires';
+          setManualLocalidad(false);
+          setValue('localidad', localidadCaba, { shouldValidate: true });
           return;
         }
 
-        setLocalidadesPorCp([]);
-        setAvisoCp(null);
+        if (resultadosProvincia.length === 1) {
+          const resultado = resultadosProvincia[0];
+          setLocalidadesPorCp([]);
+          setAvisoCp(null);
 
-        if (
-          normalizarTexto(provinciaActual.current || '') ===
-          normalizarTexto(resultado.provincia)
-        ) {
+          const candidatas = [resultado.localidad, resultado.municipio].filter(
+            (valor): valor is string => Boolean(valor),
+          );
           const opcionLocalidad = candidatas
             .map((candidata) =>
               buscarOpcion(localidadesActuales.current, candidata),
@@ -350,11 +369,30 @@ export default function Paso3Contacto({
             setManualLocalidad(true);
             setValue('localidad', candidatas[0], { shouldValidate: true });
           }
-        } else {
-          pendienteLocalidad.current =
-            candidatas.length > 0 ? candidatas : null;
-          setValue('provincia', provinciaOpcion, { shouldValidate: true });
+          return;
         }
+
+        if (resultadosProvincia.length > 1) {
+          setLocalidadesPorCp(resultadosProvincia);
+          setManualLocalidad(true);
+          setAvisoCp(
+            `Varias localidades comparten el código ${codigo} en ${provinciaActual.current}. Seleccioná la tuya:`,
+          );
+          return;
+        }
+
+        if (resultados.length > 0) {
+          setLocalidadesPorCp(resultados);
+          setManualLocalidad(true);
+          setAvisoCp(
+            `No hay resultados para ${codigo} en ${provinciaActual.current}. Seleccioná una localidad de otra provincia o corregí el código postal:`,
+          );
+          return;
+        }
+
+        setAvisoCp(
+          'No encontramos ese código postal. Completá la provincia y la localidad manualmente.',
+        );
       } catch (err) {
         if (token !== cpLookupToken.current) return;
         setAvisoCp(
@@ -370,7 +408,7 @@ export default function Paso3Contacto({
         }
       }
     },
-    [provincias, setValue],
+    [esCaba, setValue],
   );
 
   const seleccionarLocalidadPorCp = useCallback(
@@ -499,13 +537,15 @@ export default function Paso3Contacto({
       ? 'No se pudieron cargar las provincias'
       : 'Seleccioná la provincia';
 
-  const placeholderLocalidad = !provincia
-    ? 'Seleccioná primero la provincia'
-    : cargandoLocalidades
-      ? 'Cargando localidades...'
-      : errorLocalidades
-        ? 'No se pudieron cargar las localidades'
-        : 'Seleccioná la localidad';
+  const placeholderLocalidad = esCaba
+    ? 'Seleccioná la comuna'
+    : !provincia
+      ? 'Seleccioná primero la provincia'
+      : cargandoLocalidades
+        ? 'Cargando localidades...'
+        : errorLocalidades
+          ? 'No se pudieron cargar las localidades'
+          : 'Seleccioná la localidad';
 
   const usarLocalidadManual =
     Boolean(provincia) &&
@@ -669,7 +709,7 @@ export default function Paso3Contacto({
         <div>
           {usarLocalidadManual ? (
             <Input
-              label="Localidad / Municipio / Departamento *"
+              label="Localidad / Comuna / Departamento *"
               placeholder="Ingresala manualmente"
               error={errors.localidad?.message}
               {...register('localidad')}
@@ -678,7 +718,7 @@ export default function Paso3Contacto({
             />
           ) : (
             <Select
-              label="Localidad / Municipio / Departamento *"
+              label={`Localidad / Comuna / Departamento *`}
               options={opcionesLocalidades}
               placeholder={placeholderLocalidad}
               error={errors.localidad?.message}

@@ -57,6 +57,7 @@ interface Paso2DatosFiscalesProps {
   initialData?: Partial<Paso2Form>;
   disabled?: boolean;
   onValidarCuit?: (cuit: string) => Promise<AfipValidationResult | null>;
+  onValidarDni?: (dni: string) => Promise<AfipValidationResult | null>;
 }
 
 export default function Paso2DatosFiscales({
@@ -65,10 +66,13 @@ export default function Paso2DatosFiscales({
   initialData,
   disabled,
   onValidarCuit,
+  onValidarDni,
 }: Paso2DatosFiscalesProps) {
   const [validating, setValidating] = useState(false);
   const [cuitValidation, setCuitValidation] = useState<AfipValidationResult | null>(null);
   const [cuitChecking, setCuitChecking] = useState(false);
+  const [dniValidation, setDniValidation] = useState<AfipValidationResult | null>(null);
+  const [dniChecking, setDniChecking] = useState(false);
 
   const {
     register,
@@ -106,6 +110,23 @@ export default function Paso2DatosFiscales({
     return () => clearTimeout(timer);
   }, [cuit, onValidarCuit]);
 
+  useEffect(() => {
+    const dniLimpio = (dni || '').replace(/\D/g, '');
+    if (!dniLimpio || dniLimpio.length < 7 || dniLimpio.length > 8) {
+      setDniValidation(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setDniChecking(true);
+      if (onValidarDni) {
+        const result = await onValidarDni(dniLimpio);
+        setDniValidation(result);
+      }
+      setDniChecking(false);
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [dni, onValidarDni]);
+
   const handleSubmitForm = async (data: Paso2Form) => {
     setValidating(true);
     try {
@@ -140,15 +161,32 @@ export default function Paso2DatosFiscales({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input
-          label="DNI"
-          placeholder="12345678"
-          value={dni}
-          onChange={handleDniChange}
-          error={errors.dni?.message}
-          disabled={disabled || isSubmitting || validating}
-          maxLength={8}
-        />
+        <div className="relative">
+          <Input
+            label="DNI"
+            placeholder="12345678"
+            value={dni}
+            onChange={handleDniChange}
+            error={errors.dni?.message}
+            disabled={disabled || isSubmitting || validating || dniChecking}
+            maxLength={8}
+          />
+          {dniChecking && (
+            <div className="absolute right-3 top-9 text-slate-400">
+              <Loader2 className="animate-spin w-5 h-5" />
+            </div>
+          )}
+          {dniValidation && !dniChecking && dniValidation.valido && (
+            <div className="absolute right-3 top-9 text-green-400">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+          )}
+          {dniValidation && !dniChecking && !dniValidation.valido && (
+            <div className="absolute right-3 top-9 text-red-400">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+          )}
+        </div>
         <div className="relative">
           <Input
             label="CUIT/CUIL"
@@ -156,7 +194,7 @@ export default function Paso2DatosFiscales({
             value={cuit ? formatCuit(cuit) : ''}
             onChange={handleCuitChange}
             error={errors.cuit_cuil?.message}
-            disabled={disabled || isSubmitting || validating}
+            disabled={disabled || isSubmitting || validating || cuitChecking}
             maxLength={13}
           />
           {cuitChecking && (
@@ -176,6 +214,28 @@ export default function Paso2DatosFiscales({
           )}
         </div>
       </div>
+
+      {dniValidation && (
+        <div className={`p-3 rounded-lg border ${
+          dniValidation.valido
+            ? 'bg-green-500/10 border-green-500/20 text-green-400'
+            : 'bg-red-500/10 border-red-500/20 text-red-400'
+        }`}>
+          <div className="flex items-center gap-2 mb-1">
+            {dniValidation.valido ? (
+              <ShieldCheck className="w-4 h-4" />
+            ) : (
+              <AlertCircle className="w-4 h-4" />
+            )}
+            <span className="font-medium">
+              {dniValidation.valido ? 'DNI válido y disponible' : 'DNI inválido o ya registrado'}
+            </span>
+          </div>
+          {dniValidation.observaciones.map((obs, i) => (
+            <p key={i} className="text-xs mt-1">{obs}</p>
+          ))}
+        </div>
+      )}
 
       {cuitValidation && (
         <div className={`p-3 rounded-lg border ${

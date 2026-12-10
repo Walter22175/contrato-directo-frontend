@@ -461,6 +461,14 @@ export default function ConvertirProveedorPage() {
                     return null;
                   }
                 }}
+                onValidarDni={async (dni: string) => {
+                  try {
+                    const res = await api.get(`/afip-validation/dni/${dni}`);
+                    return res.data?.data || res.data;
+                  } catch {
+                    return null;
+                  }
+                }}
               />
             )}
 
