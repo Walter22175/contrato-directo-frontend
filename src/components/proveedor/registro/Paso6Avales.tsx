@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import Input from '@/components/ui/Input';
@@ -16,21 +16,20 @@ const avalSchema = z.object({
 
 const paso6Schema = z.object({
   avales: z.array(avalSchema).min(1, 'Debe agregar al menos un aval'),
-  acepta_terminos: z.boolean().refine(v => v === true, { message: 'Debe aceptar los términos y condiciones' }),
 });
 
 type Paso6Form = z.infer<typeof paso6Schema>;
 type AvalForm = z.infer<typeof avalSchema>;
 
 interface Paso6AvalesProps {
-  onComplete: (data: Paso6Form) => Promise<void>;
+  onNext: (data: Paso6Form) => Promise<void>;
   onBack: () => void;
   initialData?: Partial<Paso6Form>;
   disabled?: boolean;
 }
 
 export default function Paso6Avales({
-  onComplete,
+  onNext,
   onBack,
   initialData,
   disabled,
@@ -40,24 +39,19 @@ export default function Paso6Avales({
   );
 
   const {
-    register,
     handleSubmit,
-    control,
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<Paso6Form>({
     resolver: zodResolver(paso6Schema),
     defaultValues: {
       avales,
-      acepta_terminos: false,
     },
     mode: 'onBlur',
   });
 
-  const aceptaTerminos = useWatch({ control, name: 'acepta_terminos' });
-
   const handleSubmitForm = async (data: Paso6Form) => {
-    await onComplete(data);
+    await onNext(data);
   };
 
   const updateAval = (index: number, field: keyof AvalForm, value: string) => {
@@ -82,7 +76,7 @@ export default function Paso6Avales({
   };
 
   return (
-    <form onSubmit={handleSubmit(handleSubmitForm)} className="space-y-5">
+    <form onSubmit={handleSubmit(handleSubmitForm)} className="space-y-5" autoComplete="off">
       <div className="flex items-center justify-between mb-4">
         <Button variant="ghost" size="sm" type="button" onClick={onBack} disabled={disabled || isSubmitting}>
           ← Volver
@@ -165,57 +159,6 @@ export default function Paso6Avales({
         Agregar otro aval
       </Button>
 
-      <div className="bg-slate-800/50 border border-slate-700 rounded-lg p-4 space-y-3">
-        <div className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            {...register('acepta_terminos')}
-            className="mt-1 w-4 h-4 rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-cyan-500"
-            disabled={disabled || isSubmitting}
-          />
-          <div className="text-sm text-slate-300">
-            <label className="flex items-start gap-2 cursor-pointer">
-              <span>
-                Acepto los <a href="/terminos" target="_blank" rel="noopener" className="text-cyan-400 hover:underline">Términos y Condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener" className="text-cyan-400 hover:underline">Política de Privacidad</a> de Contrato Directo.
-              </span>
-            </label>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            {...register('acepta_terminos')}
-            className="mt-1 w-4 h-4 rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-cyan-500"
-            disabled={disabled || isSubmitting}
-          />
-          <div className="text-sm text-slate-300">
-            <label className="flex items-start gap-2 cursor-pointer">
-              <span>
-                Autorizo la verificación de mis datos fiscales con AFIP y la consulta de mi CUIT en el padrón público.
-              </span>
-            </label>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            {...register('acepta_terminos')}
-            className="mt-1 w-4 h-4 rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-cyan-500"
-            disabled={disabled || isSubmitting}
-          />
-          <div className="text-sm text-slate-300">
-            <label className="flex items-start gap-2 cursor-pointer">
-              <span>
-                Declaro que la información proporcionada es veraz y completa. Entiendo que datos falsos pueden derivar en la cancelación de mi cuenta.
-              </span>
-            </label>
-          </div>
-        </div>
-        {errors.acepta_terminos && (
-          <p className="text-sm text-red-400 ml-6">{errors.acepta_terminos.message}</p>
-        )}
-      </div>
-
       <div className="flex justify-end gap-3 pt-2">
         <Button type="button" variant="secondary" onClick={onBack} disabled={disabled || isSubmitting}>
           Volver
@@ -223,9 +166,9 @@ export default function Paso6Avales({
         <Button
           type="submit"
           isLoading={isSubmitting}
-          disabled={disabled || !aceptaTerminos}
+          disabled={disabled}
         >
-          {aceptaTerminos ? 'Completar Registro' : 'Aceptá los términos para continuar'}
+          Continuar
         </Button>
       </div>
     </form>

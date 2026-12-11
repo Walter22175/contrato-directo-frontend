@@ -80,23 +80,6 @@ export default function RegistroProveedorPage() {
     initDraft();
   }, [draft, iniciarRegistro]);
 
-  const handleNext = useCallback(async (paso: PasoActual, data: Record<string, unknown>) => {
-    setSaving(true);
-    try {
-      setWizardData(prev => ({ ...prev, [paso === 1 ? 'paso1' : paso === 2 ? 'paso2' : paso === 3 ? 'paso3' : paso === 4 ? 'paso4' : paso === 5 ? 'paso5' : 'paso6']: data }));
-      await guardarPaso(paso, data);
-      if (paso < 6) setPasoActual((paso + 1) as PasoActual);
-    } catch (err) {
-      console.error('Error guardando paso:', err);
-    } finally {
-      setSaving(false);
-    }
-  }, [guardarPaso]);
-
-  const handleBack = useCallback(() => {
-    setPasoActual(prev => Math.max(1, prev - 1) as PasoActual);
-  }, []);
-
   const handleComplete = useCallback(async (data: Record<string, unknown>) => {
     try {
       setWizardData(prev => ({ ...prev, paso6: data }));
@@ -107,6 +90,23 @@ export default function RegistroProveedorPage() {
       console.error('Error completando registro:', err);
     }
   }, [guardarPaso, completarRegistro]);
+
+  const handleNext = useCallback(async (paso: PasoActual, data: Record<string, unknown>) => {
+    setSaving(true);
+    try {
+      setWizardData(prev => ({ ...prev, [paso === 1 ? 'paso1' : paso === 2 ? 'paso2' : paso === 3 ? 'paso3' : paso === 4 ? 'paso4' : paso === 5 ? 'paso5' : 'paso6']: data }));
+      await guardarPaso(paso, data);
+      if (paso === 6) {
+        await handleComplete(data);
+      } else if (paso < 6) {
+        setPasoActual((paso + 1) as PasoActual);
+      }
+    } catch (err) {
+      console.error('Error guardando paso:', err);
+    } finally {
+      setSaving(false);
+    }
+  }, [guardarPaso, handleComplete]);
 
   const handleCancel = useCallback(async () => {
     if (!confirm('¿Cancelar registro? Se perderá el progreso.')) return;
@@ -237,7 +237,7 @@ export default function RegistroProveedorPage() {
 
           {pasoActual === 6 && (
             <Paso6Avales
-              onComplete={(data) => handleComplete(data)}
+              onNext={(data) => handleNext(6, data)}
               onBack={handleBack}
               initialData={wizardData.paso6 as InitialDataPaso6}
               disabled={saving}
