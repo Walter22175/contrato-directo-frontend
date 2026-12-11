@@ -9,6 +9,7 @@ import Select from '@/components/ui/Select';
 import TelefonoInput from '@/components/ui/TelefonoInput';
 import Button from '@/components/ui/Button';
 import api, { extractData, mensajeError } from '@/lib/api';
+import { AlertCircle, CheckCircle2, Loader2, ShieldCheck } from 'lucide-react';
 
 const paso3Schema = z.object({
   calle: z.string().min(2, 'Ingresá la calle').max(255),
@@ -20,25 +21,6 @@ const paso3Schema = z.object({
   localidad: z.string().min(1, 'Seleccioná la localidad'),
   telefono: z.string().min(8, 'Teléfono inválido').max(20),
   sitio_web: z.string().url('URL inválida').optional().or(z.literal('')),
-}).refine(async (data) => {
-  const cp = extraerCodigoPostal(data.codigo_postal);
-  if (!cp) return true;
-  try {
-    const res = await api.get('/georef/validar-direccion', {
-      params: {
-        cp,
-        provincia: data.provincia,
-        localidad: data.localidad,
-      },
-    });
-    const resultado = extractData<{ valido: boolean; mensaje?: string }>(res);
-    return resultado?.valido !== false;
-  } catch {
-    return true;
-  }
-}, {
-  message: 'La dirección, código postal, provincia y localidad no coinciden. Verificá los datos.',
-  path: ['localidad'],
 });
 
 export type Paso3Form = {
@@ -51,6 +33,7 @@ export type Paso3Form = {
   localidad: string;
   provincia: string;
   telefono: string;
+  telefono_verificado?: boolean;
   sitio_web?: string;
 };
 
@@ -58,6 +41,7 @@ interface Paso3ContactoProps {
   onNext: (data: Paso3Form) => Promise<void>;
   onBack: () => void;
   initialData?: Partial<Paso3Form>;
+  telefonoVerificadoInicial?: boolean;
   disabled?: boolean;
 }
 
@@ -76,6 +60,35 @@ interface ResultadoCodigoPostal {
   localidad: string;
   municipio?: string | null;
   departamento?: string | null;
+}
+
+interface ResultadoValidacionDireccion {
+  valido: boolean;
+  verificado?: boolean;
+  mensaje?: string;
+  calle_encontrada?: string;
+  localidad_encontrada?: string;
+  provincia_encontrada?: string;
+}
+
+type EstadoDireccion =
+  | 'inactivo'
+  | 'validando'
+  | 'valido'
+  | 'sin_verificar'
+  | 'invalido';
+
+interface ResultadoEnvioSms {
+  enviado?: boolean;
+  telefono?: string;
+  canal?: string;
+  expira_en_segundos?: number;
+  reintentar_en_segundos?: number;
+  codigo_desarrollo?: string;
+}
+
+function soloDigitos(valor: string): string {
+  return (valor || '').replace(/\D/g, '');
 }
 
 function extraerLista<T>(respuesta: { data: unknown }): T[] {
@@ -139,6 +152,7 @@ export default function Paso3Contacto({
   onNext,
   onBack,
   initialData,
+  telefonoVerificadoInicial,
   disabled,
 }: Paso3ContactoProps) {
   const {
@@ -166,6 +180,8 @@ export default function Paso3Contacto({
   const provincia = useWatch({ control, name: 'provincia' });
   const localidad = useWatch({ control, name: 'localidad' });
   const codigoPostal = useWatch({ control, name: 'codigo_postal' });
+  const calle = useWatch({ control, name: 'calle' });
+  const numero = useWatch({ control, name: 'numero' });
   const telefono = useWatch({ control, name: 'telefono' });
 
   const [provincias, setProvincias] = useState<OpcionGeografica[]>([]);
@@ -181,6 +197,23 @@ export default function Paso3Contacto({
   const [sugerenciasCp, setSugerenciasCp] = useState<ResultadoCodigoPostal[]>([]);
   const [localidadesPorCp, setLocalidadesPorCp] = useState<ResultadoCodigoPostal[]>([]);
   const [esCaba, setEsCaba] = useState(false);
+  const [estadoDireccion, setEstadoDireccion] = useState<EstadoDireccion>('inactivo');
+  const [mensajeDireccion, setMensajeDireccion] = useState<string | null>(null);
+  const [calleValidada, setCalleValidada] = useState<string | null>(null);
+  const [telefonoVerificado, setTelefonoVerificado] = useState(
+    Boolean(telefonoVerificadoInicial),
+  );
+  const [telefonoVerificadoValor, setTelefonoVerificadoValor] = useState<
+    string | null
+  >(telefonoVerificadoInicial ? initialData?.telefono || '' : null);
+  const [codigoEnviado, setCodigoEnviado] = useState(false);
+  const [codigoSms, setCodigoSms] = useState('');
+  const [codigoDesarrollo, setCodigoDesarrollo] = useState<string | null>(null);
+  const [enviandoCodigo, setEnviandoCodigo] = useState(false);
+  const [verificandoCodigo, setVerificandoCodigo] = useState(false);
+  const [cooldownSms, setCooldownSms] = useState(0);
+  const [errorTelefono, setErrorTelefono] = useState<string | null>(null);
+  const [mensajeTelefono, setMensajeTelefono] = useState<string | null>(null);
   const provinciaPrevia = useRef(provincia);
   const provinciaActual = useRef(provincia);
   const codigoPostalActual = useRef(codigoPostal);
@@ -190,6 +223,7 @@ export default function Paso3Contacto({
   const cpLookupEnCurso = useRef(false);
   const cpLookupToken = useRef(0);
   const localidadLookupToken = useRef(0);
+  const validacionDireccionToken = useRef(0);
 
   const cargarProvincias = useCallback(async () => {
     setCargandoProvincias(true);
@@ -222,6 +256,117 @@ export default function Paso3Contacto({
   useEffect(() => {
     setEsCaba(normalizarTexto(provincia) === 'ciudad autonoma de buenos aires');
   }, [provincia]);
+
+  useEffect(() => {
+    if (cooldownSms <= 0) return;
+    const timer = window.setTimeout(
+      () => setCooldownSms((valor) => Math.max(0, valor - 1)),
+      1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [cooldownSms]);
+
+  useEffect(() => {
+    if (!telefonoVerificadoValor || !telefono) return;
+    const actual = soloDigitos(telefono);
+    const verificado = soloDigitos(telefonoVerificadoValor);
+    if (
+      actual.length >= 8 &&
+      verificado.length >= 8 &&
+      actual.slice(-10) !== verificado.slice(-10)
+    ) {
+      setTelefonoVerificado(false);
+      setTelefonoVerificadoValor(null);
+      setCodigoEnviado(false);
+      setCodigoSms('');
+      setCodigoDesarrollo(null);
+      setMensajeTelefono(null);
+      setErrorTelefono(null);
+    }
+  }, [telefono, telefonoVerificadoValor]);
+
+  useEffect(() => {
+    const codigo = extraerCodigoPostal(codigoPostal || '');
+    if (
+      !codigo ||
+      !provincia ||
+      !localidad ||
+      !calle?.trim() ||
+      !numero?.trim()
+    ) {
+      validacionDireccionToken.current += 1;
+      setEstadoDireccion('inactivo');
+      setMensajeDireccion(null);
+      setCalleValidada(null);
+      return;
+    }
+
+    const token = ++validacionDireccionToken.current;
+    setEstadoDireccion('validando');
+    setMensajeDireccion(null);
+
+    const timeout = window.setTimeout(async () => {
+      try {
+        const res = await api.get('/georef/validar-direccion', {
+          params: {
+            cp: codigo,
+            provincia,
+            localidad,
+            calle: calle.trim(),
+            numero: numero.trim(),
+          },
+        });
+        if (token !== validacionDireccionToken.current) return;
+
+        const resultado = extractData<ResultadoValidacionDireccion>(res);
+        if (!resultado) {
+          setEstadoDireccion('sin_verificar');
+          setMensajeDireccion(
+            'No pudimos validar la dirección en este momento. Podés continuar.',
+          );
+          return;
+        }
+
+        if (resultado.valido === false) {
+          setEstadoDireccion('invalido');
+          setMensajeDireccion(
+            resultado.mensaje ||
+              'La dirección no coincide con el código postal, la provincia y la localidad.',
+          );
+          return;
+        }
+
+        if (resultado.verificado === false) {
+          setEstadoDireccion('sin_verificar');
+          setMensajeDireccion(
+            resultado.mensaje ||
+              'No pudimos verificar la calle y altura con Georef. Podés continuar.',
+          );
+          setCalleValidada(resultado.calle_encontrada ?? null);
+          return;
+        }
+
+        setEstadoDireccion('valido');
+        setMensajeDireccion(null);
+        setCalleValidada(resultado.calle_encontrada ?? null);
+      } catch (err) {
+        if (token !== validacionDireccionToken.current) return;
+        setEstadoDireccion('sin_verificar');
+        const estado = (err as { response?: { status?: number } })?.response
+          ?.status;
+        setMensajeDireccion(
+          estado === 404
+            ? 'La validación automática de direcciones no está disponible en este entorno. Podés continuar.'
+            : mensajeError(
+                err,
+                'No pudimos validar la dirección en este momento. Podés continuar.',
+              ),
+        );
+      }
+    }, 700);
+
+    return () => window.clearTimeout(timeout);
+  }, [calle, numero, codigoPostal, provincia, localidad]);
 
   useEffect(() => {
     if (manualLocalidad || cargandoLocalidades || errorLocalidades) return;
@@ -305,6 +450,43 @@ export default function Paso3Contacto({
     };
   }, [provincia, reintentoLocalidades, setValue]);
 
+  const aplicarResultadoCp = useCallback(
+    (resultado: ResultadoCodigoPostal) => {
+      const candidatas = [resultado.localidad, resultado.municipio].filter(
+        (valor): valor is string => Boolean(valor),
+      );
+      const provinciaResultado = resultado.provincia || '';
+      const mismaProvincia =
+        !provinciaResultado ||
+        normalizarTexto(provinciaResultado) ===
+          normalizarTexto(provinciaActual.current || '');
+
+      if (!mismaProvincia) {
+        pendienteLocalidad.current =
+          candidatas.length > 0 ? candidatas : null;
+        setValue('provincia', provinciaResultado, { shouldValidate: true });
+      } else if (candidatas.length > 0) {
+        const opcion = candidatas
+          .map((candidata) =>
+            buscarOpcion(localidadesActuales.current, candidata),
+          )
+          .find((valor): valor is string => Boolean(valor));
+        setManualLocalidad(!opcion);
+        setValue('localidad', opcion || candidatas[0], {
+          shouldValidate: true,
+        });
+      }
+
+      if (resultado.codigo_postal) {
+        cpAutocompletado.current = resultado.codigo_postal;
+        setValue('codigo_postal', resultado.codigo_postal, {
+          shouldValidate: true,
+        });
+      }
+    },
+    [setValue],
+  );
+
   const buscarDatosPorCodigoPostal = useCallback(
     async (valorCodigoPostal: string) => {
       const codigo = extraerCodigoPostal(valorCodigoPostal);
@@ -340,35 +522,23 @@ export default function Paso3Contacto({
         );
 
         if (esCaba) {
-          const resultado = resultados[0];
           setAvisoCp(null);
           setLocalidadesPorCp([]);
-          const localidadCaba = resultado.localidad || 'Ciudad Autónoma de Buenos Aires';
-          setManualLocalidad(false);
-          setValue('localidad', localidadCaba, { shouldValidate: true });
+          aplicarResultadoCp(resultados[0]);
+          return;
+        }
+
+        if (resultados.length === 1) {
+          setLocalidadesPorCp([]);
+          setAvisoCp(null);
+          aplicarResultadoCp(resultados[0]);
           return;
         }
 
         if (resultadosProvincia.length === 1) {
-          const resultado = resultadosProvincia[0];
           setLocalidadesPorCp([]);
           setAvisoCp(null);
-
-          const candidatas = [resultado.localidad, resultado.municipio].filter(
-            (valor): valor is string => Boolean(valor),
-          );
-          const opcionLocalidad = candidatas
-            .map((candidata) =>
-              buscarOpcion(localidadesActuales.current, candidata),
-            )
-            .find((valor): valor is string => Boolean(valor));
-          if (opcionLocalidad) {
-            setManualLocalidad(false);
-            setValue('localidad', opcionLocalidad, { shouldValidate: true });
-          } else if (candidatas.length > 0) {
-            setManualLocalidad(true);
-            setValue('localidad', candidatas[0], { shouldValidate: true });
-          }
+          aplicarResultadoCp(resultadosProvincia[0]);
           return;
         }
 
@@ -408,24 +578,16 @@ export default function Paso3Contacto({
         }
       }
     },
-    [esCaba, setValue],
+    [esCaba, aplicarResultadoCp],
   );
 
   const seleccionarLocalidadPorCp = useCallback(
     (seleccionado: ResultadoCodigoPostal) => {
       setLocalidadesPorCp([]);
       setAvisoCp(null);
-      setManualLocalidad(false);
-      setValue('localidad', seleccionado.localidad, { shouldValidate: true });
-      if (seleccionado.provincia && provinciaActual.current !== seleccionado.provincia) {
-        setValue('provincia', seleccionado.provincia, { shouldValidate: true });
-      }
-      if (seleccionado.codigo_postal) {
-        cpAutocompletado.current = seleccionado.codigo_postal;
-        setValue('codigo_postal', seleccionado.codigo_postal, { shouldValidate: true });
-      }
+      aplicarResultadoCp(seleccionado);
     },
-    [setValue],
+    [aplicarResultadoCp],
   );
 
   useEffect(() => {
@@ -509,14 +671,108 @@ export default function Paso3Contacto({
     return () => window.clearTimeout(timeout);
   }, [provincia, localidad, buscarCodigoPorLocalidad]);
 
+  const enviarCodigoSms = async () => {
+    setErrorTelefono(null);
+    setMensajeTelefono(null);
+    setCodigoDesarrollo(null);
+    const digitos = soloDigitos(telefono || '');
+    if (digitos.length < 8) {
+      setErrorTelefono('Ingresá un teléfono válido antes de verificar.');
+      return;
+    }
+
+    setEnviandoCodigo(true);
+    try {
+      const res = await api.post('/telefono-verificacion/enviar', {
+        telefono,
+      });
+      const data = extractData<ResultadoEnvioSms>(res);
+      setCodigoEnviado(true);
+      setCodigoSms('');
+      setCooldownSms(data?.reintentar_en_segundos ?? 45);
+      if (data?.codigo_desarrollo) {
+        setCodigoDesarrollo(data.codigo_desarrollo);
+        setMensajeTelefono(
+          `Modo desarrollo: el código de verificación es ${data.codigo_desarrollo}.`,
+        );
+      } else {
+        setMensajeTelefono(
+          'Te enviamos un código por SMS. Ingresalo para verificar tu teléfono.',
+        );
+      }
+    } catch (err) {
+      setErrorTelefono(
+        mensajeError(err, 'No pudimos enviar el código. Intentá nuevamente.'),
+      );
+    } finally {
+      setEnviandoCodigo(false);
+    }
+  };
+
+  const verificarCodigoSms = async () => {
+    setErrorTelefono(null);
+    if (!/^\d{6}$/.test(codigoSms)) {
+      setErrorTelefono('Ingresá el código de 6 dígitos.');
+      return;
+    }
+
+    setVerificandoCodigo(true);
+    try {
+      await api.post('/telefono-verificacion/verificar', {
+        telefono,
+        codigo: codigoSms,
+      });
+      setTelefonoVerificado(true);
+      setTelefonoVerificadoValor(telefono);
+      setCodigoEnviado(false);
+      setCodigoSms('');
+      setCodigoDesarrollo(null);
+      setMensajeTelefono('Teléfono verificado correctamente.');
+    } catch (err) {
+      setErrorTelefono(
+        mensajeError(err, 'El código no es correcto o expiró.'),
+      );
+    } finally {
+      setVerificandoCodigo(false);
+    }
+  };
+
+  const reescribirDireccion = () => {
+    validacionDireccionToken.current += 1;
+    setValue('calle', '', { shouldValidate: true });
+    setValue('numero', '', { shouldValidate: true });
+    setEstadoDireccion('inactivo');
+    setMensajeDireccion(null);
+    setCalleValidada(null);
+  };
+
   const handleSubmitForm = async (
     data: z.infer<typeof paso3Schema>,
   ) => {
+    if (estadoDireccion === 'invalido') {
+      setMensajeDireccion(
+        mensajeDireccion ||
+          'Revisá la dirección o usá "Reescribir dirección" para corregirla.',
+      );
+      return;
+    }
+    if (estadoDireccion === 'validando') {
+      setMensajeDireccion('Esperá a que terminemos de validar la dirección.');
+      return;
+    }
+    if (!telefonoVerificado) {
+      setErrorTelefono(
+        'Verificá tu teléfono por SMS antes de continuar.',
+      );
+      return;
+    }
+
     await onNext({
       ...data,
       piso: data.piso || undefined,
       departamento: data.departamento || undefined,
       sitio_web: data.sitio_web || undefined,
+      telefono_verificado: true,
       direccion: componerDireccion(data),
     });
   };
@@ -623,6 +879,68 @@ export default function Paso3Contacto({
             )}
           </div>
         </div>
+
+        {estadoDireccion !== 'inactivo' && (
+          <div
+            className={`mt-3 rounded-2xl border p-3 text-sm ${
+              estadoDireccion === 'valido'
+                ? 'border-green-500/20 bg-green-500/10 text-green-400'
+                : estadoDireccion === 'invalido'
+                  ? 'border-red-500/20 bg-red-500/10 text-red-400'
+                  : estadoDireccion === 'validando'
+                    ? 'border-cyan-500/20 bg-cyan-500/10 text-cyan-300'
+                    : 'border-amber-500/20 bg-amber-500/10 text-amber-300'
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              {estadoDireccion === 'validando' ? (
+                <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+              ) : estadoDireccion === 'valido' ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              )}
+              <div className="flex-1">
+                <p className="font-medium">
+                  {estadoDireccion === 'validando'
+                    ? 'Validando dirección...'
+                    : estadoDireccion === 'valido'
+                      ? 'Dirección validada'
+                      : estadoDireccion === 'invalido'
+                        ? 'La dirección no coincide'
+                        : 'No pudimos verificar la dirección'}
+                </p>
+                {estadoDireccion === 'validando' ? (
+                  <p className="mt-1 text-xs opacity-90">
+                    Estamos comprobando que la calle y la altura existan en la
+                    localidad.
+                  </p>
+                ) : (
+                  mensajeDireccion && (
+                    <p className="mt-1 text-xs opacity-90">{mensajeDireccion}</p>
+                  )
+                )}
+                {estadoDireccion === 'valido' &&
+                  calleValidada &&
+                  normalizarTexto(calleValidada) !==
+                    normalizarTexto(calle || '') && (
+                    <p className="mt-1 text-xs opacity-90">
+                      Georef encontró: {calleValidada}
+                    </p>
+                  )}
+                {estadoDireccion === 'invalido' && (
+                  <button
+                    type="button"
+                    onClick={reescribirDireccion}
+                    className="mt-2 text-xs font-medium underline hover:opacity-80"
+                  >
+                    Reescribir dirección
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {sugerenciasCp.length > 0 && (
           <div className="mt-3">
@@ -789,16 +1107,148 @@ export default function Paso3Contacto({
         )}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <TelefonoInput
-          label="Teléfono *"
-          placeholder="11 1234 5678"
-          value={telefono || ''}
-          onChange={(valor) =>
-            setValue('telefono', valor, { shouldValidate: Boolean(errors.telefono) })
-          }
-          error={errors.telefono?.message}
-          disabled={disabled || isSubmitting}
-        />
+        <div>
+          <TelefonoInput
+            label="Teléfono *"
+            placeholder="11 1234 5678"
+            value={telefono || ''}
+            onChange={(valor) => {
+              setValue('telefono', valor, {
+                shouldValidate: Boolean(errors.telefono),
+              });
+              setErrorTelefono(null);
+              const digitosNuevo = soloDigitos(valor);
+              const digitosPrevios = telefonoVerificadoValor
+                ? soloDigitos(telefonoVerificadoValor)
+                : '';
+              if (
+                telefonoVerificado &&
+                digitosNuevo.length >= 8 &&
+                digitosPrevios.length >= 8 &&
+                digitosNuevo.slice(-10) !== digitosPrevios.slice(-10)
+              ) {
+                setTelefonoVerificado(false);
+                setTelefonoVerificadoValor(null);
+                setMensajeTelefono(null);
+                setErrorTelefono(null);
+                setCodigoEnviado(false);
+                setCodigoSms('');
+                setCodigoDesarrollo(null);
+              } else if (!telefonoVerificado && codigoEnviado) {
+                setCodigoEnviado(false);
+                setCodigoSms('');
+                setMensajeTelefono(null);
+                setCodigoDesarrollo(null);
+              }
+            }}
+            error={errors.telefono?.message}
+            disabled={disabled || isSubmitting}
+          />
+
+          {telefonoVerificado ? (
+            <div className="mt-2 flex items-center gap-2 pl-1 text-xs text-green-400">
+              <ShieldCheck className="h-4 w-4" />
+              <span>Teléfono verificado</span>
+              <button
+                type="button"
+                className="underline hover:opacity-80"
+                onClick={() => {
+                  setTelefonoVerificado(false);
+                  setTelefonoVerificadoValor(null);
+                  setMensajeTelefono(null);
+                  setErrorTelefono(null);
+                  setCodigoEnviado(false);
+                  setCodigoSms('');
+                }}
+              >
+                Cambiar número
+              </button>
+            </div>
+          ) : codigoEnviado ? (
+            <div className="mt-3 space-y-2 pl-1">
+              {mensajeTelefono && (
+                <p className="text-xs text-cyan-300">{mensajeTelefono}</p>
+              )}
+              {codigoDesarrollo && (
+                <p className="text-xs text-amber-300">
+                  Código de desarrollo: <strong>{codigoDesarrollo}</strong>
+                </p>
+              )}
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <Input
+                    label="Código SMS"
+                    placeholder="123456"
+                    inputMode="numeric"
+                    value={codigoSms}
+                    onChange={(event) =>
+                      setCodigoSms(
+                        event.target.value.replace(/\D/g, '').slice(0, 6),
+                      )
+                    }
+                    disabled={
+                      disabled || isSubmitting || verificandoCodigo
+                    }
+                    maxLength={6}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={verificarCodigoSms}
+                  isLoading={verificandoCodigo}
+                  disabled={
+                    disabled ||
+                    isSubmitting ||
+                    verificandoCodigo ||
+                    codigoSms.length !== 6
+                  }
+                >
+                  Verificar
+                </Button>
+              </div>
+              <button
+                type="button"
+                className="text-xs text-cyan-400 underline hover:text-cyan-300 disabled:opacity-50"
+                onClick={enviarCodigoSms}
+                disabled={
+                  disabled ||
+                  isSubmitting ||
+                  enviandoCodigo ||
+                  cooldownSms > 0
+                }
+              >
+                {enviandoCodigo
+                  ? 'Enviando...'
+                  : cooldownSms > 0
+                    ? `Reenviar código (${cooldownSms}s)`
+                    : 'Reenviar código'}
+              </button>
+              {errorTelefono && (
+                <p className="text-xs text-red-400">{errorTelefono}</p>
+              )}
+            </div>
+          ) : (
+            <div className="mt-2 space-y-1 pl-1">
+              <button
+                type="button"
+                className="text-xs font-medium text-cyan-400 underline hover:text-cyan-300 disabled:opacity-50"
+                onClick={enviarCodigoSms}
+                disabled={disabled || isSubmitting || enviandoCodigo}
+              >
+                {enviandoCodigo
+                  ? 'Enviando código...'
+                  : 'Verificar teléfono por SMS'}
+              </button>
+              {mensajeTelefono && (
+                <p className="text-xs text-cyan-300">{mensajeTelefono}</p>
+              )}
+              {errorTelefono && (
+                <p className="text-xs text-red-400">{errorTelefono}</p>
+              )}
+            </div>
+          )}
+        </div>
         <Input
           label="Sitio web"
           placeholder="https://miservicios.com"

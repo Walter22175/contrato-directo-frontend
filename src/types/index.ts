@@ -7,6 +7,7 @@ export interface Usuario {
   cuit_cuil?: string;
   dni?: string;
   telefono?: string;
+  telefono_verificado?: boolean;
   direccion?: string;
   calle?: string;
   numero?: string;

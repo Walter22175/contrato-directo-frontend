@@ -59,6 +59,7 @@ interface Paso3Data {
   localidad?: string;
   provincia?: string;
   telefono?: string;
+  telefono_verificado?: boolean;
   sitio_web?: string;
 }
 
@@ -187,6 +188,7 @@ export default function ConvertirProveedorPage() {
           localidad: data.localidad || '',
           provincia: data.provincia || '',
           telefono: data.telefono || '',
+          telefono_verificado: Boolean(data.telefono_verificado),
           sitio_web: '',
         },
         paso4: {
@@ -477,6 +479,9 @@ export default function ConvertirProveedorPage() {
                 onNext={(data) => handleNext(3, data)}
                 onBack={handleBack}
                 initialData={wizardData.paso3}
+                telefonoVerificadoInicial={
+                  wizardData.paso3?.telefono_verificado
+                }
                 disabled={saving}
               />
             )}

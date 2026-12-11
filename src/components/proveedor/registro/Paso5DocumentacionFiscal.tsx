@@ -112,7 +112,6 @@ export default function Paso5DocumentacionFiscal({
       const res = await api.post(
         '/registro-proveedor/documentacion-fiscal/archivo',
         formData,
-        { headers: { 'Content-Type': 'multipart/form-data' } },
       );
       const data = extractData<{ url?: string; nombre_archivo?: string }>(res);
       if (!data?.url) {

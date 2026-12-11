@@ -20,6 +20,13 @@ const paso2Schema = z.object({
   path: ['dni'],
 })
 .refine((data) => {
+  if (!data.dni) return true;
+  return /^\d{7,8}$/.test(data.dni);
+}, {
+  message: 'El DNI debe tener 7 u 8 dígitos numéricos',
+  path: ['dni'],
+})
+.refine((data) => {
   if (!data.dni || !data.cuit_cuil) return true;
   const cuitDigitos = data.cuit_cuil.replace(/\D/g, '');
   if (cuitDigitos.length !== 11) return true;
@@ -93,6 +100,11 @@ export default function Paso2DatosFiscales({
 
   const cuit = useWatch({ control, name: 'cuit_cuil' });
   const dni = useWatch({ control, name: 'dni' });
+  const dniLimpio = (dni || '').replace(/\D/g, '');
+  const dniFormatoValido = /^\d{7,8}$/.test(dniLimpio);
+  const dniValido = dniValidation
+    ? dniValidation.valido
+    : dniFormatoValido;
 
   useEffect(() => {
     if (!cuit || cuit.replace(/[-\s]/g, '').length !== 11) {
@@ -116,6 +128,7 @@ export default function Paso2DatosFiscales({
       setDniValidation(null);
       return;
     }
+    setDniValidation(null);
     const timer = setTimeout(async () => {
       setDniChecking(true);
       if (onValidarDni) {
@@ -168,7 +181,7 @@ export default function Paso2DatosFiscales({
             value={dni}
             onChange={handleDniChange}
             error={errors.dni?.message}
-            disabled={disabled || isSubmitting || validating || dniChecking}
+            disabled={disabled || isSubmitting || validating}
             maxLength={8}
           />
           {dniChecking && (
@@ -176,12 +189,12 @@ export default function Paso2DatosFiscales({
               <Loader2 className="animate-spin w-5 h-5" />
             </div>
           )}
-          {dniValidation && !dniChecking && dniValidation.valido && (
+          {!dniChecking && dniValido && (
             <div className="absolute right-3 top-9 text-green-400">
               <ShieldCheck className="w-5 h-5" />
             </div>
           )}
-          {dniValidation && !dniChecking && !dniValidation.valido && (
+          {!dniChecking && dniValidation && !dniValidation.valido && (
             <div className="absolute right-3 top-9 text-red-400">
               <AlertCircle className="w-5 h-5" />
             </div>
