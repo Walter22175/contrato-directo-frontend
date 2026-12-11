@@ -80,6 +80,10 @@ export default function RegistroProveedorPage() {
     initDraft();
   }, [draft, iniciarRegistro]);
 
+  const handleBack = useCallback(() => {
+    setPasoActual(prev => Math.max(1, prev - 1) as PasoActual);
+  }, []);
+
   const handleComplete = useCallback(async (data: Record<string, unknown>) => {
     try {
       setWizardData(prev => ({ ...prev, paso6: data }));
