@@ -27,6 +27,12 @@ api.interceptors.request.use((config) => {
     const token = localStorage.getItem('access_token');
     if (token) config.headers.Authorization = `Bearer ${token}`;
   }
+  // Cuando se envía FormData (subida de archivos), dejar que axios establezca
+  // automáticamente el Content-Type con el boundary de multipart/form-data.
+  // El header por defecto application/json rompería el parseo del servidor.
+  if (config.data instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
   return config;
 });
 
