@@ -20,6 +20,8 @@ export interface RegistroProveedorDraft {
   datos_paso_4: Record<string, unknown> | null;
   datos_paso_5: Record<string, unknown> | null;
   datos_paso_6: Record<string, unknown> | null;
+  datos_paso_7: Record<string, unknown> | null;
+  datos_paso_8: Record<string, unknown> | null;
   completado: boolean;
   fecha_completado: string | null;
   fecha_creacion: string;

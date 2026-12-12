@@ -7,32 +7,38 @@ import { useAuthStore } from '@/store/auth';
 import { useRegistroProveedorDraft } from '@/hooks/useRegistroProveedorDraft';
 import Paso1DatosPersonales from '@/components/proveedor/registro/Paso1DatosPersonales';
 import Paso2DatosFiscales from '@/components/proveedor/registro/Paso2DatosFiscales';
-import Paso3Contacto from '@/components/proveedor/registro/Paso3Contacto';
-import Paso4RubroDescripcion from '@/components/proveedor/registro/Paso4RubroDescripcion';
+import Paso3RubroDescripcion from '@/components/proveedor/registro/Paso3RubroDescripcion';
+import Paso4Direccion from '@/components/proveedor/registro/Paso4Direccion';
 import Paso5DocumentacionFiscal from '@/components/proveedor/registro/Paso5DocumentacionFiscal';
-import Paso6Avales from '@/components/proveedor/registro/Paso6Avales';
+import Paso6SegundoEmailTelefono from '@/components/proveedor/registro/Paso6SegundoEmailTelefono';
+import Paso7Avales from '@/components/proveedor/registro/Paso7Avales';
+import Paso8Terminos from '@/components/proveedor/registro/Paso8Terminos';
 import { Check } from 'lucide-react';
 import SUSModal from '@/components/ui/SUSModal';
 import api from '@/lib/api';
 
 type InitialDataPaso1 = ComponentProps<typeof Paso1DatosPersonales>['initialData'];
 type InitialDataPaso2 = ComponentProps<typeof Paso2DatosFiscales>['initialData'];
-type InitialDataPaso3 = ComponentProps<typeof Paso3Contacto>['initialData'];
-type InitialDataPaso4 = ComponentProps<typeof Paso4RubroDescripcion>['initialData'];
+type InitialDataPaso3 = ComponentProps<typeof Paso3RubroDescripcion>['initialData'];
+type InitialDataPaso4 = ComponentProps<typeof Paso4Direccion>['initialData'];
 type InitialDataPaso5 = ComponentProps<typeof Paso5DocumentacionFiscal>['initialData'];
-type InitialDataPaso6 = ComponentProps<typeof Paso6Avales>['initialData'];
+type InitialDataPaso6 = ComponentProps<typeof Paso6SegundoEmailTelefono>['initialData'];
+type InitialDataPaso7 = ComponentProps<typeof Paso7Avales>['initialData'];
+type InitialDataPaso8 = ComponentProps<typeof Paso8Terminos>['initialData'];
 type RespuestasSUS = Parameters<ComponentProps<typeof SUSModal>['onSubmit']>[1];
 
 const STEPS = [
   { key: 1, label: 'Datos Personales', icon: 'user' },
   { key: 2, label: 'Datos Fiscales', icon: 'file-text' },
-  { key: 3, label: 'Contacto', icon: 'map-pin' },
-  { key: 4, label: 'Rubro', icon: 'briefcase' },
+  { key: 3, label: 'Rubro y Categoría', icon: 'briefcase' },
+  { key: 4, label: 'Dirección', icon: 'map-pin' },
   { key: 5, label: 'Documentación', icon: 'file-check' },
-  { key: 6, label: 'Avales', icon: 'users' },
+  { key: 6, label: 'Email y Teléfono', icon: 'mail' },
+  { key: 7, label: 'Recomendaciones', icon: 'users' },
+  { key: 8, label: 'Términos', icon: 'file-text' },
 ];
 
-type PasoActual = 1 | 2 | 3 | 4 | 5 | 6;
+type PasoActual = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 interface WizardState {
   paso1?: unknown;
@@ -41,6 +47,8 @@ interface WizardState {
   paso4?: unknown;
   paso5?: unknown;
   paso6?: unknown;
+  paso7?: unknown;
+  paso8?: unknown;
 }
 
 export default function RegistroProveedorPage() {
@@ -72,6 +80,8 @@ export default function RegistroProveedorPage() {
           paso4: draft.datos_paso_4,
           paso5: draft.datos_paso_5,
           paso6: draft.datos_paso_6,
+          paso7: draft.datos_paso_7,
+          paso8: draft.datos_paso_8,
         });
       } else {
         await iniciarRegistro();
@@ -80,14 +90,10 @@ export default function RegistroProveedorPage() {
     initDraft();
   }, [draft, iniciarRegistro]);
 
-  const handleBack = useCallback(() => {
-    setPasoActual(prev => Math.max(1, prev - 1) as PasoActual);
-  }, []);
-
   const handleComplete = useCallback(async (data: Record<string, unknown>) => {
     try {
-      setWizardData(prev => ({ ...prev, paso6: data }));
-      await guardarPaso(6, data);
+      setWizardData(prev => ({ ...prev, paso8: data }));
+      await guardarPaso(8, data);
       await completarRegistro(data);
       setShowSUS(true);
     } catch (err) {
@@ -98,11 +104,11 @@ export default function RegistroProveedorPage() {
   const handleNext = useCallback(async (paso: PasoActual, data: Record<string, unknown>) => {
     setSaving(true);
     try {
-      setWizardData(prev => ({ ...prev, [paso === 1 ? 'paso1' : paso === 2 ? 'paso2' : paso === 3 ? 'paso3' : paso === 4 ? 'paso4' : paso === 5 ? 'paso5' : 'paso6']: data }));
+      setWizardData(prev => ({ ...prev, [`paso${paso}`]: data }));
       await guardarPaso(paso, data);
-      if (paso === 6) {
+      if (paso === 8) {
         await handleComplete(data);
-      } else if (paso < 6) {
+      } else if (paso < 8) {
         setPasoActual((paso + 1) as PasoActual);
       }
     } catch (err) {
@@ -111,6 +117,10 @@ export default function RegistroProveedorPage() {
       setSaving(false);
     }
   }, [guardarPaso, handleComplete]);
+
+  const handleBack = useCallback(() => {
+    setPasoActual(prev => Math.max(1, prev - 1) as PasoActual);
+  }, []);
 
   const handleCancel = useCallback(async () => {
     if (!confirm('¿Cancelar registro? Se perderá el progreso.')) return;
@@ -132,7 +142,7 @@ export default function RegistroProveedorPage() {
     router.push('/proveedores/verificacion');
   };
 
-  const progress = (pasoActual / 6) * 100;
+  const progress = (pasoActual / 8) * 100;
 
   return (
     <main className="flex-1">
@@ -141,7 +151,7 @@ export default function RegistroProveedorPage() {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h1 className="text-3xl font-bold text-white">Registro como Proveedor</h1>
-              <p className="text-slate-400 mt-1">Completá los 6 pasos para crear tu perfil profesional</p>
+              <p className="text-slate-400 mt-1">Completá los 8 pasos para crear tu perfil profesional</p>
             </div>
             {draft && !draft.completado && (
               <Button variant="ghost" size="sm" onClick={() => setShowCancel(true)}>
@@ -199,6 +209,7 @@ export default function RegistroProveedorPage() {
               onNext={(data) => handleNext(1, data)}
               initialData={wizardData.paso1 as InitialDataPaso1}
               disabled={saving}
+              ocultarPassword
             />
           )}
 
@@ -213,7 +224,7 @@ export default function RegistroProveedorPage() {
           )}
 
           {pasoActual === 3 && (
-            <Paso3Contacto
+            <Paso3RubroDescripcion
               onNext={(data) => handleNext(3, data)}
               onBack={handleBack}
               initialData={wizardData.paso3 as InitialDataPaso3}
@@ -222,7 +233,7 @@ export default function RegistroProveedorPage() {
           )}
 
           {pasoActual === 4 && (
-            <Paso4RubroDescripcion
+            <Paso4Direccion
               onNext={(data) => handleNext(4, data)}
               onBack={handleBack}
               initialData={wizardData.paso4 as InitialDataPaso4}
@@ -240,10 +251,28 @@ export default function RegistroProveedorPage() {
           )}
 
           {pasoActual === 6 && (
-            <Paso6Avales
+            <Paso6SegundoEmailTelefono
               onNext={(data) => handleNext(6, data)}
               onBack={handleBack}
               initialData={wizardData.paso6 as InitialDataPaso6}
+              disabled={saving}
+            />
+          )}
+
+          {pasoActual === 7 && (
+            <Paso7Avales
+              onNext={(data) => handleNext(7, data)}
+              onBack={handleBack}
+              initialData={wizardData.paso7 as InitialDataPaso7}
+              disabled={saving}
+            />
+          )}
+
+          {pasoActual === 8 && (
+            <Paso8Terminos
+              onComplete={(data) => handleComplete(data)}
+              onBack={handleBack}
+              initialData={wizardData.paso8 as InitialDataPaso8}
               disabled={saving}
             />
           )}

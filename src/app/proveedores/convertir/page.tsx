@@ -11,11 +11,11 @@ import {
 } from '@/lib/postLoginRedirect';
 import Paso1DatosPersonales from '@/components/proveedor/registro/Paso1DatosPersonales';
 import Paso2DatosFiscales from '@/components/proveedor/registro/Paso2DatosFiscales';
-import Paso3Contacto from '@/components/proveedor/registro/Paso3Contacto';
-import Paso4RubroDescripcion from '@/components/proveedor/registro/Paso4RubroDescripcion';
+import Paso3RubroDescripcion from '@/components/proveedor/registro/Paso3RubroDescripcion';
+import Paso4Direccion from '@/components/proveedor/registro/Paso4Direccion';
 import Paso5DocumentacionFiscal from '@/components/proveedor/registro/Paso5DocumentacionFiscal';
-import Paso6Avales from '@/components/proveedor/registro/Paso6Avales';
-import Paso7Contacto from '@/components/proveedor/registro/Paso7Contacto';
+import Paso6SegundoEmailTelefono from '@/components/proveedor/registro/Paso6SegundoEmailTelefono';
+import Paso7Avales from '@/components/proveedor/registro/Paso7Avales';
 import Paso8Terminos from '@/components/proveedor/registro/Paso8Terminos';
 import { Check, ArrowLeft, Clock, LayoutDashboard } from 'lucide-react';
 import SUSModal from '@/components/ui/SUSModal';
@@ -24,11 +24,11 @@ import type { Usuario } from '@/types';
 const STEPS = [
   { key: 1, label: 'Datos Personales', icon: 'user' },
   { key: 2, label: 'Datos Fiscales', icon: 'file-text' },
-  { key: 3, label: 'Contacto', icon: 'mail' },
-  { key: 4, label: 'Rubro', icon: 'briefcase' },
+  { key: 3, label: 'Rubro y Categoría', icon: 'briefcase' },
+  { key: 4, label: 'Dirección', icon: 'map-pin' },
   { key: 5, label: 'Documentación', icon: 'file-check' },
-  { key: 6, label: 'Avales', icon: 'users' },
-  { key: 7, label: 'Dirección', icon: 'map-pin' },
+  { key: 6, label: 'Email y Teléfono', icon: 'mail' },
+  { key: 7, label: 'Recomendaciones', icon: 'users' },
   { key: 8, label: 'Términos', icon: 'file-text' },
 ];
 
@@ -54,10 +54,6 @@ interface Paso2Data {
 }
 
 interface Paso3Data {
-  email_secundario?: string;
-}
-
-interface Paso4Data {
   rubro_principal?: string;
   id_categoria?: number;
   id_servicio?: number;
@@ -66,23 +62,7 @@ interface Paso4Data {
   redes_sociales?: Record<string, string>;
 }
 
-interface Paso5Data {
-  documentacion_fiscal_url?: string;
-  documentacion_fiscal_pdf?: 'url' | 'pdf';
-  observaciones?: string;
-}
-
-interface AvalData {
-  nombre: string;
-  contacto: string;
-  observaciones?: string;
-}
-
-interface Paso6Data {
-  avales?: AvalData[];
-}
-
-interface Paso7Data {
+interface Paso4Data {
   direccion?: string;
   calle?: string;
   numero?: string;
@@ -91,9 +71,29 @@ interface Paso7Data {
   codigo_postal?: string;
   localidad?: string;
   provincia?: string;
+  sitio_web?: string;
+}
+
+interface Paso5Data {
+  documentacion_fiscal_url?: string;
+  documentacion_fiscal_pdf?: 'url' | 'pdf';
+  observaciones?: string;
+}
+
+interface Paso6Data {
+  email_secundario?: string;
   telefono?: string;
   telefono_verificado?: boolean;
-  sitio_web?: string;
+}
+
+interface AvalData {
+  nombre: string;
+  contacto: string;
+  observaciones?: string;
+}
+
+interface Paso7Data {
+  avales?: AvalData[];
 }
 
 interface Paso8Data {
@@ -196,22 +196,11 @@ export default function ConvertirProveedorPage() {
           tipo_comercio: ('' as string) as TipoComercio,
         },
         paso3: {
-          email_secundario: '',
-        },
-        paso4: {
           rubro_principal: '',
           descripcion: '',
           redes_sociales: {},
         },
-        paso5: {
-          documentacion_fiscal_url: '',
-          documentacion_fiscal_pdf: 'url',
-          observaciones: '',
-        },
-        paso6: {
-          avales: [{ nombre: '', contacto: '', observaciones: '' }],
-        },
-        paso7: {
+        paso4: {
           direccion: data.direccion || '',
           calle: data.calle || '',
           numero: data.numero || '',
@@ -220,9 +209,20 @@ export default function ConvertirProveedorPage() {
           codigo_postal: data.codigo_postal || '',
           localidad: data.localidad || '',
           provincia: data.provincia || '',
+          sitio_web: '',
+        },
+        paso5: {
+          documentacion_fiscal_url: '',
+          documentacion_fiscal_pdf: 'url',
+          observaciones: '',
+        },
+        paso6: {
+          email_secundario: '',
           telefono: data.telefono || '',
           telefono_verificado: Boolean(data.telefono_verificado),
-          sitio_web: '',
+        },
+        paso7: {
+          avales: [{ nombre: '', contacto: '', observaciones: '' }],
         },
         paso8: {
           acepta_terminos: false,
@@ -252,6 +252,10 @@ export default function ConvertirProveedorPage() {
     wizardRef.current = wizardData;
   }, [wizardData]);
 
+  const handleBack = useCallback(() => {
+    setPasoActual(prev => Math.max(1, prev - 1) as PasoActual);
+  }, []);
+
   const handleNext = useCallback(async (paso: PasoActual, data: DatosPaso) => {
     setSaving(true);
     try {
@@ -264,38 +268,35 @@ export default function ConvertirProveedorPage() {
     }
   }, []);
 
-  const handleBack = useCallback(() => {
-    setPasoActual(prev => Math.max(1, prev - 1) as PasoActual);
-  }, []);
-
   const handleComplete = useCallback(async (data: Paso8Data) => {
     if (!user?.id_usuario) return;
     setErrorCompleting(null);
     try {
       const w = wizardRef.current;
       const dto = {
-        rubro_principal: w.paso4?.rubro_principal || '',
-        id_categoria: w.paso4?.id_categoria,
-        id_servicio: w.paso4?.id_servicio,
-        todos_servicios: w.paso4?.todos_servicios,
+        rubro_principal: w.paso3?.rubro_principal || '',
+        id_categoria: w.paso3?.id_categoria,
+        id_servicio: w.paso3?.id_servicio,
+        todos_servicios: w.paso3?.todos_servicios,
+        descripcion: w.paso3?.descripcion || '',
+        redes_sociales: w.paso3?.redes_sociales,
         cuit_cuil: (w.paso2?.cuit_cuil || '').replace(/\D/g, ''),
-        descripcion: w.paso4?.descripcion || '',
-        sitio_web: w.paso7?.sitio_web,
-        redes_sociales: w.paso4?.redes_sociales,
+        dni: (w.paso2?.dni || '').replace(/\D/g, ''),
+        sitio_web: w.paso4?.sitio_web,
+        direccion: w.paso4?.direccion,
+        calle: w.paso4?.calle,
+        numero: w.paso4?.numero,
+        piso: w.paso4?.piso,
+        departamento: w.paso4?.departamento,
+        codigo_postal: w.paso4?.codigo_postal,
+        localidad: w.paso4?.localidad,
+        provincia: w.paso4?.provincia,
         documentacion_fiscal_url: w.paso5?.documentacion_fiscal_url || '',
         documentacion_fiscal_pdf: w.paso5?.documentacion_fiscal_pdf || 'url',
-        avales: w.paso6?.avales || [],
-        dni: (w.paso2?.dni || '').replace(/\D/g, ''),
-        telefono: w.paso7?.telefono,
-        direccion: w.paso7?.direccion,
-        calle: w.paso7?.calle,
-        numero: w.paso7?.numero,
-        piso: w.paso7?.piso,
-        departamento: w.paso7?.departamento,
-        codigo_postal: w.paso7?.codigo_postal,
-        localidad: w.paso7?.localidad,
-        provincia: w.paso7?.provincia,
-        email_secundario: w.paso3?.email_secundario,
+        telefono: w.paso6?.telefono,
+        telefono_verificado: w.paso6?.telefono_verificado,
+        email_secundario: w.paso6?.email_secundario,
+        avales: w.paso7?.avales || [],
         acepta_terminos: data.acepta_terminos,
         autoriza_verificacion_fiscal: data.autoriza_verificacion_fiscal,
         declara_informacion_veraz: data.declara_informacion_veraz,
@@ -503,7 +504,7 @@ export default function ConvertirProveedorPage() {
             )}
 
             {pasoActual === 3 && (
-              <Paso3Contacto
+              <Paso3RubroDescripcion
                 onNext={(data) => handleNext(3, data)}
                 onBack={handleBack}
                 initialData={wizardData.paso3}
@@ -512,7 +513,7 @@ export default function ConvertirProveedorPage() {
             )}
 
             {pasoActual === 4 && (
-              <Paso4RubroDescripcion
+              <Paso4Direccion
                 onNext={(data) => handleNext(4, data)}
                 onBack={handleBack}
                 initialData={wizardData.paso4}
@@ -530,7 +531,7 @@ export default function ConvertirProveedorPage() {
             )}
 
             {pasoActual === 6 && (
-              <Paso6Avales
+              <Paso6SegundoEmailTelefono
                 onNext={(data) => handleNext(6, data)}
                 onBack={handleBack}
                 initialData={wizardData.paso6}
@@ -539,11 +540,10 @@ export default function ConvertirProveedorPage() {
             )}
 
             {pasoActual === 7 && (
-              <Paso7Contacto
+              <Paso7Avales
                 onNext={(data) => handleNext(7, data)}
                 onBack={handleBack}
                 initialData={wizardData.paso7}
-                telefonoVerificadoInicial={wizardData.paso7?.telefono_verificado}
                 disabled={saving}
               />
             )}
