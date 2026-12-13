@@ -15,7 +15,9 @@ import Paso3RubroDescripcion from '@/components/proveedor/registro/Paso3RubroDes
 import Paso4Direccion from '@/components/proveedor/registro/Paso4Direccion';
 import Paso5DocumentacionFiscal from '@/components/proveedor/registro/Paso5DocumentacionFiscal';
 import Paso6SegundoEmailTelefono from '@/components/proveedor/registro/Paso6SegundoEmailTelefono';
-import Paso7Avales from '@/components/proveedor/registro/Paso7Avales';
+import Paso7Encuesta, {
+  type Paso7EncuestaForm,
+} from '@/components/proveedor/registro/Paso7Encuesta';
 import Paso8Terminos from '@/components/proveedor/registro/Paso8Terminos';
 import { Check, ArrowLeft, Clock, LayoutDashboard } from 'lucide-react';
 import SUSModal from '@/components/ui/SUSModal';
@@ -28,7 +30,7 @@ const STEPS = [
   { key: 4, label: 'Dirección', icon: 'map-pin' },
   { key: 5, label: 'Documentación', icon: 'file-check' },
   { key: 6, label: 'Email y Teléfono', icon: 'mail' },
-  { key: 7, label: 'Recomendaciones', icon: 'users' },
+  { key: 7, label: 'Encuesta', icon: 'clipboard' },
   { key: 8, label: 'Términos', icon: 'file-text' },
 ];
 
@@ -86,14 +88,13 @@ interface Paso6Data {
   telefono_verificado?: boolean;
 }
 
-interface AvalData {
-  nombre: string;
-  contacto: string;
-  observaciones?: string;
-}
-
 interface Paso7Data {
-  avales?: AvalData[];
+  como_conocio?: string[];
+  red_social_cual?: string;
+  como_conocio_otro?: string;
+  motivacion?: string[];
+  motivacion_otro?: string;
+  comentarios?: string;
 }
 
 interface Paso8Data {
@@ -222,7 +223,12 @@ export default function ConvertirProveedorPage() {
           telefono_verificado: Boolean(data.telefono_verificado),
         },
         paso7: {
-          avales: [{ nombre: '', contacto: '', observaciones: '' }],
+          como_conocio: [],
+          red_social_cual: '',
+          como_conocio_otro: '',
+          motivacion: [],
+          motivacion_otro: '',
+          comentarios: '',
         },
         paso8: {
           acepta_terminos: false,
@@ -296,7 +302,7 @@ export default function ConvertirProveedorPage() {
         telefono: w.paso6?.telefono,
         telefono_verificado: w.paso6?.telefono_verificado,
         email_secundario: w.paso6?.email_secundario,
-        avales: w.paso7?.avales || [],
+        encuesta_proveedor: w.paso7 || {},
         acepta_terminos: data.acepta_terminos,
         autoriza_verificacion_fiscal: data.autoriza_verificacion_fiscal,
         declara_informacion_veraz: data.declara_informacion_veraz,
@@ -540,8 +546,8 @@ export default function ConvertirProveedorPage() {
             )}
 
             {pasoActual === 7 && (
-              <Paso7Avales
-                onNext={(data) => handleNext(7, data)}
+              <Paso7Encuesta
+                onNext={(data: Paso7EncuestaForm) => handleNext(7, data)}
                 onBack={handleBack}
                 initialData={wizardData.paso7}
                 disabled={saving}

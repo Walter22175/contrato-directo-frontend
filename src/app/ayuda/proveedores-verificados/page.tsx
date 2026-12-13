@@ -2,7 +2,7 @@
 
 import { Card } from '@/components/ui/Card';
 import Link from 'next/link';
-import { Star, Shield, Search, Award, Clock, ArrowLeft, Users, FileText, BadgeCheck, Eye } from 'lucide-react';
+import { Star, Shield, Search, Award, Clock, ArrowLeft, FileText, BadgeCheck, Eye } from 'lucide-react';
 
 export default function ProveedoresVerificadosPage() {
   return (
@@ -36,20 +36,20 @@ export default function ProveedoresVerificadosPage() {
                 </div>
                 <div>
                   <h2 className='text-2xl font-bold text-white'>Que significa el Sello?</h2>
-                  <p className='text-slate-300'>El proveedor paso todas las validaciones: identidad, fiscal (AFIP), documentacion y avales.</p>
+                  <p className='text-slate-300'>El proveedor paso todas las validaciones: identidad, fiscal (AFIP) y documentacion.</p>
                 </div>
               </div>
               <p className='text-slate-400'>
                 Solo los proveedores con el <span className='font-semibold text-cyan-400'>Sello Verificado</span> pueden ofrecer servicios en la plataforma.
-                Es tu garantia de que estas contratando a un profesional real, con documentacion en regla y respaldado por otros clientes.
+                Es tu garantia de que estas contratando a un profesional real, con documentacion en regla.
               </p>
             </div>
           </Card>
 
           <Card>
             <div className='p-6'>
-              <h2 className='text-xl font-bold text-white mb-4'>Las 4 validaciones obligatorias</h2>
-              <div className='grid md:grid-cols-2 lg:grid-cols-4 gap-6'>
+              <h2 className='text-xl font-bold text-white mb-4'>Las 3 validaciones obligatorias</h2>
+              <div className='grid md:grid-cols-3 gap-6'>
                 <div className='flex items-start gap-3 p-4 bg-slate-800/50 rounded-lg'>
                   <div className='w-10 h-10 bg-cyan-500/10 border border-cyan-500/20 rounded-lg flex items-center justify-center flex-shrink-0'>
                     <Shield className='w-5 h-5 text-cyan-400' />
@@ -75,15 +75,6 @@ export default function ProveedoresVerificadosPage() {
                   <div>
                     <h3 className='font-semibold text-white mb-1'>3. Documentacion</h3>
                     <p className='text-slate-400 text-sm'>Comprobante de domicilio, constancia AFIP, certificado de antecedentes (según rubro).</p>
-                  </div>
-                </div>
-                <div className='flex items-start gap-3 p-4 bg-slate-800/50 rounded-lg'>
-                  <div className='w-10 h-10 bg-cyan-500/10 border border-cyan-500/20 rounded-lg flex items-center justify-center flex-shrink-0'>
-                    <Users className='w-5 h-5 text-cyan-400' />
-                  </div>
-                  <div>
-                    <h3 className='font-semibold text-white mb-1'>4. Avales</h3>
-                    <p className='text-slate-400 text-sm'>Minimo 1 aval profesional (cliente anterior, proveedor, colega) que confirme experiencia.</p>
                   </div>
                 </div>
               </div>
@@ -112,7 +103,7 @@ export default function ProveedoresVerificadosPage() {
                   <div className='w-8 h-8 bg-cyan-500/20 rounded-full flex items-center justify-center flex-shrink-0 text-cyan-400 font-bold'>3</div>
                   <div>
                     <h3 className='font-semibold text-white'>Revision manual (si aplica)</h3>
-                    <p className='text-slate-400 text-sm'>Equipo admin valida docs, contacta avales. SLA 48h habiles (72h para conversion cliente→proveedor).</p>
+                    <p className='text-slate-400 text-sm'>Equipo admin valida la documentación presentada. SLA 48h habiles (72h para conversion cliente→proveedor).</p>
                   </div>
                 </div>
                 <div className='flex items-center gap-4 p-4 bg-slate-800/50 rounded-lg'>
@@ -154,7 +145,7 @@ export default function ProveedoresVerificadosPage() {
                   </div>
                   <div>
                     <h3 className='font-semibold text-white mb-1'>Transparencia</h3>
-                    <p className='text-slate-400 text-sm'>Verificas el estado en su perfil: fecha de verificacion, documentos, avales. Sin sorpresas.</p>
+                    <p className='text-slate-400 text-sm'>Verificas el estado en su perfil: fecha de verificacion y documentos. Sin sorpresas.</p>
                   </div>
                 </div>
               </div>

@@ -11,7 +11,7 @@ import Paso3RubroDescripcion from '@/components/proveedor/registro/Paso3RubroDes
 import Paso4Direccion from '@/components/proveedor/registro/Paso4Direccion';
 import Paso5DocumentacionFiscal from '@/components/proveedor/registro/Paso5DocumentacionFiscal';
 import Paso6SegundoEmailTelefono from '@/components/proveedor/registro/Paso6SegundoEmailTelefono';
-import Paso7Avales from '@/components/proveedor/registro/Paso7Avales';
+import Paso7Encuesta from '@/components/proveedor/registro/Paso7Encuesta';
 import Paso8Terminos from '@/components/proveedor/registro/Paso8Terminos';
 import { Check } from 'lucide-react';
 import SUSModal from '@/components/ui/SUSModal';
@@ -23,7 +23,7 @@ type InitialDataPaso3 = ComponentProps<typeof Paso3RubroDescripcion>['initialDat
 type InitialDataPaso4 = ComponentProps<typeof Paso4Direccion>['initialData'];
 type InitialDataPaso5 = ComponentProps<typeof Paso5DocumentacionFiscal>['initialData'];
 type InitialDataPaso6 = ComponentProps<typeof Paso6SegundoEmailTelefono>['initialData'];
-type InitialDataPaso7 = ComponentProps<typeof Paso7Avales>['initialData'];
+type InitialDataPaso7 = ComponentProps<typeof Paso7Encuesta>['initialData'];
 type InitialDataPaso8 = ComponentProps<typeof Paso8Terminos>['initialData'];
 type RespuestasSUS = Parameters<ComponentProps<typeof SUSModal>['onSubmit']>[1];
 
@@ -34,7 +34,7 @@ const STEPS = [
   { key: 4, label: 'Dirección', icon: 'map-pin' },
   { key: 5, label: 'Documentación', icon: 'file-check' },
   { key: 6, label: 'Email y Teléfono', icon: 'mail' },
-  { key: 7, label: 'Recomendaciones', icon: 'users' },
+  { key: 7, label: 'Encuesta', icon: 'clipboard' },
   { key: 8, label: 'Términos', icon: 'file-text' },
 ];
 
@@ -260,7 +260,7 @@ export default function RegistroProveedorPage() {
           )}
 
           {pasoActual === 7 && (
-            <Paso7Avales
+            <Paso7Encuesta
               onNext={(data) => handleNext(7, data)}
               onBack={handleBack}
               initialData={wizardData.paso7 as InitialDataPaso7}

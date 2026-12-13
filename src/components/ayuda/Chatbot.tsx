@@ -83,7 +83,7 @@ const INTENCIONES: Intencion[] = [
     id: 'registro_proveedor',
     keywords: ['proveedor', 'ofrecer servicio', 'ser proveedor', 'registro proveedor', 'trabajar'],
     frases: ['como me hago proveedor', 'quiero ofrecer mis servicios'],
-    respuesta: 'Para registrarte como **proveedor**, tenés que completar: email, contraseña, DNI, CUIT, dirección, teléfono, **documentación fiscal**, rubro y avales. Son **6 pasos** (menos de 5 minutos). Ingresá a [/auth/register](/auth/register) y elegí la opción **Proveedor**.',
+    respuesta: 'Para registrarte como **proveedor**, tenés que completar: email, contraseña, DNI, CUIT, dirección, teléfono, **documentación fiscal**, rubro, una **breve encuesta** y los términos y condiciones. Son **8 pasos** (menos de 5 minutos). Ingresá a [/auth/register](/auth/register) y elegí la opción **Proveedor**.',
   },
   {
     id: 'verificacion_proveedor',
