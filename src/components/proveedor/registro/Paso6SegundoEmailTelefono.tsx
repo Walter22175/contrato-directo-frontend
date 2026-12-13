@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import axios from 'axios';
 import { z } from 'zod';
 import Input from '@/components/ui/Input';
 import TelefonoInput from '@/components/ui/TelefonoInput';
@@ -125,6 +126,19 @@ export default function Paso6SegundoEmailTelefono({
       setErrorTelefono(
         mensajeError(err, 'No pudimos enviar el código. Intentá nuevamente.'),
       );
+      // Si la falla es del servidor o de red, el SMS puede haber salido igual
+      // (por ejemplo, timeout del backend después de que Twilio encoló el
+      // envío). Habilitamos el ingreso del código para no bloquear al usuario.
+      const errorIncierto =
+        axios.isAxiosError(err) &&
+        (!err.response || err.response.status >= 500);
+      if (errorIncierto) {
+        setCodigoEnviado(true);
+        setCodigoSms('');
+        setMensajeTelefono(
+          'Si ya recibiste el código por SMS, ingresalo igualmente.',
+        );
+      }
     } finally {
       setEnviandoCodigo(false);
     }
