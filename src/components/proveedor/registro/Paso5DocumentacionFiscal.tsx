@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -55,6 +55,10 @@ export default function Paso5DocumentacionFiscal({
   const [archivoNombre, setArchivoNombre] = useState<string | null>(null);
   const [subiendo, setSubiendo] = useState(false);
   const [errorSubida, setErrorSubida] = useState<string | null>(null);
+  const [previewFirmada, setPreviewFirmada] = useState<{
+    url: string;
+    firmada: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
@@ -76,6 +80,36 @@ export default function Paso5DocumentacionFiscal({
   const observaciones = useWatch({ control, name: 'observaciones' });
 
   const esPdf = /\.pdf($|\?)/i.test(url || '');
+  const esUrlS3 = /\.amazonaws\.com\//i.test(url || '');
+  const previewHref = esUrlS3
+    ? previewFirmada?.url === url
+      ? previewFirmada.firmada
+      : null
+    : url || null;
+
+  useEffect(() => {
+    if (!url || !esUrlS3) return;
+
+    let vigente = true;
+    api
+      .get('/registro-proveedor/documentacion-fiscal/preview', {
+        params: { url },
+      })
+      .then((res) => {
+        if (!vigente) return;
+        const data = extractData<{ url?: string }>(res);
+        if (data?.url) {
+          setPreviewFirmada({ url, firmada: data.url });
+        }
+      })
+      .catch(() => {
+        if (vigente) setPreviewFirmada(null);
+      });
+
+    return () => {
+      vigente = false;
+    };
+  }, [url, esUrlS3]);
 
   const cambiarModo = (nuevo: 'url' | 'pdf') => {
     if (nuevo === modo) return;
@@ -195,7 +229,7 @@ export default function Paso5DocumentacionFiscal({
               <div className="flex items-center justify-between p-3 bg-slate-800 border-b border-slate-700">
                 <span className="text-sm text-slate-300">Vista previa</span>
                 <a
-                  href={url}
+                  href={previewHref ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-cyan-400 hover:text-cyan-300 text-sm flex items-center gap-1"
@@ -263,7 +297,7 @@ export default function Paso5DocumentacionFiscal({
               </Button>
               {url && !subiendo && (
                 <a
-                  href={url}
+                  href={previewHref ?? undefined}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-cyan-400 hover:text-cyan-300 text-sm flex items-center gap-1"
