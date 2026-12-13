@@ -175,6 +175,14 @@ export default function Paso6SegundoEmailTelefono({
   const soloDigitos = (valor: string): string => (valor || '').replace(/\D/g, '');
 
   const handleSubmitForm = async (data: Paso6Form) => {
+    setErrorTelefono(null);
+    if (!telefonoVerificado) {
+      setErrorTelefono(
+        'Verificá tu teléfono por SMS antes de continuar.',
+      );
+      return;
+    }
+
     setVerificandoEmail(true);
     try {
       await onNext({
