@@ -263,7 +263,11 @@ export default function Paso2DatosFiscales({
               <AlertCircle className="w-4 h-4" />
             )}
             <span className="font-medium">
-              {cuitValidation.valido ? 'CUIT válido en AFIP' : 'CUIT inválido o no encontrado'}
+              {cuitValidation.valido
+                ? 'CUIT válido en AFIP'
+                : cuitValidation.estado_afip === 'INACTIVO'
+                  ? 'CUIT inactivo en AFIP'
+                  : 'CUIT inválido o no encontrado'}
             </span>
           </div>
           {cuitValidation.contribuyente && (
