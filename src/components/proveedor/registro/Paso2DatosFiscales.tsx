@@ -9,11 +9,13 @@ import Select from '@/components/ui/Select';
 import Button from '@/components/ui/Button';
 import { AlertCircle, Loader2, ShieldCheck } from 'lucide-react';
 
+const prefijosCuitPersonaFisica = ['20', '23', '24', '27'];
+
 const paso2Schema = z.object({
   dni: z.string().optional(),
   cuit_cuil: z.string().optional(),
-  categoria_iva: z.enum(['responsable_inscripto', 'monotributo', 'no_categorizado']).optional(),
-  tipo_comercio: z.enum(['servicio', 'producto', 'mixto']).optional(),
+  categoria_iva: z.enum(['responsable_inscripto', 'monotributo', 'no_categorizado']).or(z.literal('')).optional(),
+  tipo_comercio: z.enum(['servicio', 'producto', 'mixto']).or(z.literal('')).optional(),
 })
 .refine((data) => data.dni || data.cuit_cuil, {
   message: 'Debe proporcionar al menos DNI o CUIT/CUIL',
@@ -30,6 +32,8 @@ const paso2Schema = z.object({
   if (!data.dni || !data.cuit_cuil) return true;
   const cuitDigitos = data.cuit_cuil.replace(/\D/g, '');
   if (cuitDigitos.length !== 11) return true;
+  const prefijo = cuitDigitos.slice(0, 2);
+  if (!prefijosCuitPersonaFisica.includes(prefijo)) return true;
   const dniDelCuit = cuitDigitos.slice(2, 10);
   return data.dni === dniDelCuit;
 }, {
@@ -38,6 +42,10 @@ const paso2Schema = z.object({
 });
 
 type Paso2Form = z.infer<typeof paso2Schema>;
+type Paso2Datos = Omit<Paso2Form, 'categoria_iva' | 'tipo_comercio'> & {
+  categoria_iva?: Exclude<Paso2Form['categoria_iva'], ''>;
+  tipo_comercio?: Exclude<Paso2Form['tipo_comercio'], ''>;
+};
 
 interface AfipValidationResult {
   valido: boolean;
@@ -59,9 +67,9 @@ interface AfipValidationResult {
 }
 
 interface Paso2DatosFiscalesProps {
-  onNext: (data: Paso2Form) => Promise<void>;
+  onNext: (data: Paso2Datos) => Promise<void>;
   onBack: () => void;
-  initialData?: Partial<Paso2Form>;
+  initialData?: Partial<Paso2Datos>;
   disabled?: boolean;
   onValidarCuit?: (cuit: string) => Promise<AfipValidationResult | null>;
   onValidarDni?: (dni: string) => Promise<AfipValidationResult | null>;
@@ -92,8 +100,8 @@ export default function Paso2DatosFiscales({
     defaultValues: {
       dni: initialData?.dni ?? '',
       cuit_cuil: initialData?.cuit_cuil ?? '',
-      categoria_iva: initialData?.categoria_iva,
-      tipo_comercio: initialData?.tipo_comercio,
+      categoria_iva: initialData?.categoria_iva || undefined,
+      tipo_comercio: initialData?.tipo_comercio || undefined,
     },
     mode: 'onBlur',
   });
@@ -143,7 +151,12 @@ export default function Paso2DatosFiscales({
   const handleSubmitForm = async (data: Paso2Form) => {
     setValidating(true);
     try {
-      await onNext(data);
+      await onNext({
+        dni: data.dni,
+        cuit_cuil: data.cuit_cuil,
+        categoria_iva: data.categoria_iva || undefined,
+        tipo_comercio: data.tipo_comercio || undefined,
+      });
     } finally {
       setValidating(false);
     }

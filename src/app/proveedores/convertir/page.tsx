@@ -193,8 +193,6 @@ export default function ConvertirProveedorPage() {
         paso2: {
           dni: (data.dni || '').replace(/\D/g, ''),
           cuit_cuil: (data.cuit_cuil || '').replace(/\D/g, ''),
-          categoria_iva: ('' as string) as CategoriaIva,
-          tipo_comercio: ('' as string) as TipoComercio,
         },
         paso3: {
           rubro_principal: '',
@@ -279,7 +277,11 @@ export default function ConvertirProveedorPage() {
     setErrorCompleting(null);
     try {
       const w = wizardRef.current;
-      const dto = {
+      const dniLimpio = (w.paso2?.dni || '').replace(/\D/g, '');
+      const sitioWeb = w.paso4?.sitio_web?.trim();
+      const documentacionFiscalUrl = w.paso5?.documentacion_fiscal_url?.trim();
+      const telefono = w.paso6?.telefono?.trim();
+      const dto: Record<string, unknown> = {
         rubro_principal: w.paso3?.rubro_principal || '',
         id_categoria: w.paso3?.id_categoria,
         id_servicio: w.paso3?.id_servicio,
@@ -287,8 +289,6 @@ export default function ConvertirProveedorPage() {
         descripcion: w.paso3?.descripcion || '',
         redes_sociales: w.paso3?.redes_sociales,
         cuit_cuil: (w.paso2?.cuit_cuil || '').replace(/\D/g, ''),
-        dni: (w.paso2?.dni || '').replace(/\D/g, ''),
-        sitio_web: w.paso4?.sitio_web,
         direccion: w.paso4?.direccion,
         calle: w.paso4?.calle,
         numero: w.paso4?.numero,
@@ -297,9 +297,7 @@ export default function ConvertirProveedorPage() {
         codigo_postal: w.paso4?.codigo_postal,
         localidad: w.paso4?.localidad,
         provincia: w.paso4?.provincia,
-        documentacion_fiscal_url: w.paso5?.documentacion_fiscal_url || '',
         documentacion_fiscal_pdf: w.paso5?.documentacion_fiscal_pdf || 'url',
-        telefono: w.paso6?.telefono,
         telefono_verificado: w.paso6?.telefono_verificado,
         email_secundario: w.paso6?.email_secundario,
         encuesta_proveedor: w.paso7 || {},
@@ -307,6 +305,10 @@ export default function ConvertirProveedorPage() {
         autoriza_verificacion_fiscal: data.autoriza_verificacion_fiscal,
         declara_informacion_veraz: data.declara_informacion_veraz,
       };
+      if (dniLimpio.length >= 7) dto.dni = dniLimpio;
+      if (sitioWeb) dto.sitio_web = sitioWeb;
+      if (documentacionFiscalUrl) dto.documentacion_fiscal_url = documentacionFiscalUrl;
+      if (telefono) dto.telefono = telefono;
       await api.post('/usuarios/convertir-proveedor', dto);
       setShowSUS(true);
     } catch (err) {
