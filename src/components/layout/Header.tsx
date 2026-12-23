@@ -58,15 +58,17 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
   const cambiarContexto = useAuthStore((s) => s.cambiarContexto);
   const loadUser = useAuthStore((s) => s.loadUser);
   const logout = useAuthStore((s) => s.logout);
-  const { noLeidas, notificaciones, fetchNoLeidas, fetchNotificaciones, marcarTodasLeidas } = useNotificationStore();
+  const { noLeidas, notificaciones, isLoading, fetchNoLeidas, fetchNotificaciones, marcarTodasLeidas } = useNotificationStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const sidebarAbierta = useUiStore((s) => s.sidebarAbierta);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [cartCanales, setCartCanales] = useState<CanalComunicacion[]>([]);
+  const [cartLoading, setCartLoading] = useState(false);
   const [promocionTop, setPromocionTop] = useState<Promocion | null>(null);
   const cartRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
@@ -87,14 +89,17 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
   // Inicio de servicio pendientes (para el ícono 📯 con contador)
   const [inicioServicioPendientes, setInicioServicioPendientes] = useState<Transaccion[]>([]);
   const [inicioServicioOpen, setInicioServicioOpen] = useState(false);
+  const [inicioServicioLoading, setInicioServicioLoading] = useState(false);
   const [inicioServicioMsg, setInicioServicioMsg] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
   const inicioServicioRef = useRef<HTMLDivElement>(null);
 
   const fetchInicioServicioPendientes = useCallback(async () => {
     if (!isAuthenticated || !user?.id_usuario) {
       setInicioServicioPendientes([]);
+      setInicioServicioLoading(false);
       return;
     }
+    setInicioServicioLoading(true);
     try {
       const res = await api.get('/transacciones');
       const raw = extractData<Transaccion[] | { data: Transaccion[] } | null>(res);
@@ -119,6 +124,8 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
       );
     } catch {
       setInicioServicioPendientes([]);
+    } finally {
+      setInicioServicioLoading(false);
     }
   }, [isAuthenticated, user]);
 
@@ -130,13 +137,14 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
 
   const inicioServicioContador = inicioServicioPendientes.length;
 
-  const handleInicioServicioClick = async () => {
-    if (!inicioServicioOpen) {
-      await fetchInicioServicioPendientes();
-    }
-    setInicioServicioOpen(!inicioServicioOpen);
+  const handleInicioServicioClick = () => {
+    const abriendo = !inicioServicioOpen;
+    setInicioServicioOpen(abriendo);
     setNotifOpen(false);
     setCartOpen(false);
+    if (abriendo) {
+      void fetchInicioServicioPendientes();
+    }
   };
 
   const handleInicioServicioItemClick = (t: Transaccion) => {
@@ -395,25 +403,35 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
       if (cartRef.current && !cartRef.current.contains(e.target as Node)) {
         setCartOpen(false);
       }
+      if (inicioServicioRef.current && !inicioServicioRef.current.contains(e.target as Node)) {
+        setInicioServicioOpen(false);
+      }
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleNotifClick = async () => {
-    if (!notifOpen) {
-      await fetchNotificaciones();
-    }
-    setNotifOpen(!notifOpen);
+  const handleNotifClick = () => {
+    const abriendo = !notifOpen;
+    setNotifOpen(abriendo);
     setCartOpen(false);
+    setInicioServicioOpen(false);
+    if (abriendo) {
+      void fetchNotificaciones();
+    }
   };
 
   // Carrito: actividad de mensajería cliente<->proveedor con mensajes sin leer
   const fetchCart = useCallback(async () => {
     if (!isAuthenticated || !user?.id_usuario) {
       setCartCanales([]);
+      setCartLoading(false);
       return;
     }
+    setCartLoading(true);
     try {
       const res = await api.get('/mensajeria/canales');
       const data = extractData<{ data?: CanalComunicacion[] } | CanalComunicacion[] | null>(res);
@@ -421,6 +439,8 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
       setCartCanales(lista);
     } catch {
       setCartCanales([]);
+    } finally {
+      setCartLoading(false);
     }
   }, [isAuthenticated, user?.id_usuario]);
 
@@ -433,12 +453,14 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
   const cartSinLeer = cartCanales.filter((c) => (c.mensajes_sin_leer ?? 0) > 0);
   const cartContador = cartSinLeer.length;
 
-  const handleCartClick = async () => {
-    if (!cartOpen) {
-      await fetchCart();
-    }
-    setCartOpen(!cartOpen);
+  const handleCartClick = () => {
+    const abriendo = !cartOpen;
+    setCartOpen(abriendo);
     setNotifOpen(false);
+    setInicioServicioOpen(false);
+    if (abriendo) {
+      void fetchCart();
+    }
   };
 
   const handleCartItemClick = (canal: CanalComunicacion) => {
@@ -847,7 +869,7 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                       <div className="max-h-80 overflow-y-auto">
                         {notificaciones.length === 0 ? (
                           <div className="px-4 py-8 text-center text-sm text-mist-lilac">
-                            No hay notificaciones
+                            {isLoading ? 'Cargando notificaciones...' : 'No hay notificaciones'}
                           </div>
                         ) : (
                           notificaciones.slice(0, 10).map((notif) => (
@@ -910,7 +932,11 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                         )}
                       </div>
                       <div className="max-h-80 overflow-y-auto">
-                        {cartSinLeer.length === 0 ? (
+                        {cartLoading && cartCanales.length === 0 ? (
+                          <div className="px-4 py-8 text-center text-sm text-mist-lilac">
+                            Cargando mensajes...
+                          </div>
+                        ) : cartSinLeer.length === 0 ? (
                           <div className="px-4 py-8 text-center text-sm text-mist-lilac">
                             No hay mensajes sin leer
                           </div>
@@ -1002,7 +1028,11 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                             {inicioServicioMsg.texto}
                           </div>
                         )}
-                        {inicioServicioPendientes.length === 0 ? (
+                        {inicioServicioLoading && inicioServicioPendientes.length === 0 ? (
+                          <div className="px-4 py-8 text-center text-sm text-mist-lilac">
+                            Cargando comienzo de servicio...
+                          </div>
+                        ) : inicioServicioPendientes.length === 0 ? (
                           <div className="px-4 py-8 text-center text-sm text-mist-lilac">
                             No hay servicios pendientes de notificar el comienzo
                           </div>
@@ -1086,7 +1116,7 @@ export default function Header({ onToggleSidebar }: { onToggleSidebar?: () => vo
                 )}
 
                 {/* User Menu */}
-                <div className="relative">
+                <div className="relative" ref={userMenuRef}>
                   <button
                     onClick={() => setUserMenuOpen(!userMenuOpen)}
                     className="flex items-center gap-2 text-quartz-lavender transition-colors hover:text-white"
