@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { Card } from '@/components/ui/Card';
 import api, { extractData } from '@/lib/api';
@@ -88,6 +88,8 @@ const sortOptions: { value: SortOption; label: string }[] = [
   { value: 'transacciones', label: 'Transacciones' },
 ];
 
+const SORT_VALUES = sortOptions.map((o) => o.value);
+
 const STORAGE_KEY = 'proveedores_preferencias';
 
 const filtrosIniciales: Filters = {
@@ -123,6 +125,8 @@ export default function ProveedoresPage() {
   const [sugerencias, setSugerencias] = useState<string[]>([]);
   const [showSugerencias, setShowSugerencias] = useState(false);
   const [historial, setHistorial] = useState<string[]>([]);
+  const [prefsListas, setPrefsListas] = useState(false);
+  const solicitudRef = useRef(0);
 
   const [filters, setFilters] = useState<Filters>(filtrosIniciales);
 
@@ -131,21 +135,24 @@ export default function ProveedoresPage() {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.filters) setFilters({ ...filtrosIniciales, ...parsed.filters });
-        if (parsed.sortBy) setSortBy(parsed.sortBy);
-        if (parsed.sortDir) setSortDir(parsed.sortDir);
+        if (parsed?.filters && typeof parsed.filters === 'object') {
+          setFilters({ ...filtrosIniciales, ...parsed.filters });
+        }
+        if (SORT_VALUES.includes(parsed?.sortBy)) setSortBy(parsed.sortBy);
+        if (parsed?.sortDir === 'asc' || parsed?.sortDir === 'desc') setSortDir(parsed.sortDir);
       }
       const hist = localStorage.getItem('proveedores_historial');
-      if (hist) setHistorial(JSON.parse(hist));
+      if (hist) {
+        const parsedHist = JSON.parse(hist);
+        if (Array.isArray(parsedHist)) setHistorial(parsedHist);
+      }
 
       const ordenUrl = new URLSearchParams(window.location.search).get('ordenar_por');
-      if (
-        ordenUrl &&
-        ['valoracion', 'ranking', 'nombre', 'antiguedad', 'transacciones'].includes(ordenUrl)
-      ) {
+      if (ordenUrl && SORT_VALUES.includes(ordenUrl as SortOption)) {
         setSortBy(ordenUrl as SortOption);
       }
     } catch {}
+    setPrefsListas(true);
   }, []);
 
   // CP-019: con sesión iniciada el historial vive en el backend; sin sesión
@@ -168,10 +175,11 @@ export default function ProveedoresPage() {
   }, [isAuthenticated]);
 
   useEffect(() => {
+    if (!prefsListas) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ filters, sortBy, sortDir }));
     } catch {}
-  }, [filters, sortBy, sortDir]);
+  }, [prefsListas, filters, sortBy, sortDir]);
 
   const construirParams = useCallback(() => {
     const params: Record<string, string | number | boolean> = {
@@ -200,12 +208,15 @@ export default function ProveedoresPage() {
   }, [filters, page, sortBy, sortDir]);
 
   const fetchData = useCallback(async () => {
+    const solicitud = ++solicitudRef.current;
     setLoading(true);
     try {
       const [provRes, catRes] = await Promise.allSettled([
         api.get('/proveedores', { params: construirParams() }),
         api.get('/catalogo/categorias'),
       ]);
+
+      if (solicitud !== solicitudRef.current) return;
 
       if (provRes.status === 'fulfilled') {
         const body = extractData<RespuestaLista<ProveedorLista>>(provRes.value);
@@ -220,20 +231,21 @@ export default function ProveedoresPage() {
         setCategorias(Array.isArray(cats) ? cats : cats?.data || []);
       }
     } catch {
-      setProveedores([]);
+      if (solicitud === solicitudRef.current) setProveedores([]);
     } finally {
-      setLoading(false);
+      if (solicitud === solicitudRef.current) setLoading(false);
     }
   }, [construirParams]);
 
   useEffect(() => {
+    if (!prefsListas) return;
     if (!filters.busqueda) {
       fetchData();
       return;
     }
     const timer = setTimeout(() => { fetchData(); }, BUSQUEDA_RETARDO);
     return () => clearTimeout(timer);
-  }, [fetchData, filters.busqueda]);
+  }, [fetchData, filters.busqueda, prefsListas]);
 
   useEffect(() => { setPage(1); }, [filters, sortBy, sortDir]);
 
@@ -571,7 +583,7 @@ export default function ProveedoresPage() {
         )}
 
         {/* Results */}
-        {loading ? (
+        {loading && proveedores.length === 0 ? (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3, 4, 5, 6].map((i) => (
               <div key={i} className="h-64 bg-slate-800/50 rounded-xl animate-pulse" />
@@ -613,7 +625,12 @@ export default function ProveedoresPage() {
               {totalResultados} proveedor{totalResultados !== 1 ? 'es' : ''} encontrado{totalResultados !== 1 ? 's' : ''}
             </p>
 
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div
+              className={`grid md:grid-cols-2 lg:grid-cols-3 gap-6 transition-opacity ${
+                loading ? 'opacity-60' : ''
+              }`}
+              aria-busy={loading}
+            >
               {proveedores.map((prov) => (
                 <Card key={prov.id_perfil_proveedor ?? prov.id_usuario} hover className="h-full">
                   <div className="p-5">
