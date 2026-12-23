@@ -1609,7 +1609,7 @@ export default function MensajeriaPage() {
                         >
                           <div className={`max-w-[80%] p-3 rounded-lg ${
                             esYo
-                              ? 'bg-cyan-600 text-white rounded-tr-sm'
+                              ? 'bg-cyan-700 text-white rounded-tr-sm'
                               : m.leido
                                 ? 'bg-slate-800 text-slate-200 rounded-tl-sm'
                                 : 'bg-emerald-900/50 text-emerald-50 border border-emerald-500/60 shadow-[0_0_10px_rgba(16,185,129,0.25)] rounded-tl-sm'
@@ -1617,14 +1617,14 @@ export default function MensajeriaPage() {
                             <div className={`mb-1.5 flex items-center gap-2 text-[11px] leading-none ${esYo ? 'justify-end' : 'justify-start'}`}>
                               <span
                                 data-testid="mensaje-remitente"
-                                className={`font-semibold ${esYo ? 'text-white' : m.leido ? 'text-slate-100' : 'text-emerald-100'}`}
+                                className={`font-semibold ${esYo ? 'text-white' : m.leido ? 'text-slate-100' : 'text-emerald-50'}`}
                               >
                                 {nombreRemitente}
                               </span>
                               {rolRemitente && (
                                 <span
                                   data-testid="mensaje-rol"
-                                  className={`text-[10px] font-medium ${esYo ? 'text-cyan-100/80' : 'text-slate-400'}`}
+                                  className={`text-[10px] font-medium ${esYo ? 'text-cyan-50' : m.leido ? 'text-slate-300' : 'text-emerald-100'}`}
                                 >
                                   {rolRemitente}
                                 </span>
@@ -1633,10 +1633,10 @@ export default function MensajeriaPage() {
                                 data-testid="mensaje-direccion"
                                 className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
                                   esYo
-                                    ? 'bg-cyan-800/50 text-cyan-50'
+                                    ? 'bg-slate-950/50 text-white border border-white/15'
                                     : m.leido
-                                      ? 'bg-slate-700 text-slate-300'
-                                      : 'bg-emerald-500/20 text-emerald-200'
+                                      ? 'bg-slate-600 text-slate-50'
+                                      : 'bg-emerald-500/25 text-emerald-100 border border-emerald-400/30'
                                 }`}
                               >
                                 {esYo ? <Send className="w-2.5 h-2.5" /> : <ArrowDownLeft className="w-2.5 h-2.5" />}
@@ -1645,15 +1645,15 @@ export default function MensajeriaPage() {
                             </div>
                             <p className="text-[15px] whitespace-pre-wrap break-words">{m.contenido}</p>
                             <p className="text-xs mt-1 text-right flex items-center justify-end gap-1">
-                              <span className={esYo ? 'text-cyan-100/80' : 'text-slate-400'}>
+                              <span className={esYo ? 'text-cyan-50' : m.leido ? 'text-slate-300' : 'text-emerald-100'}>
                                 {new Date(m.fecha_envio).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}
                               </span>
                               {esYo && (m.leido ? (
-                                <span className="inline-flex items-center gap-0.5 text-emerald-200 font-medium" title="Visto por la otra parte">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-950/60 px-1.5 py-0.5 text-green-400 font-semibold border border-green-500/40" title="Visto por la otra parte">
                                   <CheckCheck className="w-3 h-3" /> Visto
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-0.5 text-cyan-100/70" title="Mensaje enviado">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-950/60 px-1.5 py-0.5 text-cyan-50 font-semibold border border-cyan-300/30" title="Mensaje enviado">
                                   <Check className="w-3 h-3" /> Enviado
                                 </span>
                               ))}
@@ -2218,7 +2218,7 @@ export default function MensajeriaPage() {
                       <div>
                         <div className="flex items-center justify-between mb-2">
                           <h3 className="text-sm font-semibold text-white">Presupuesto del proveedor</h3>
-                          <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                          <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-green-500/15 text-green-400 border border-green-500/30">
                             <BadgeCheck className="w-3 h-3" />
                             Recibido
                           </span>
