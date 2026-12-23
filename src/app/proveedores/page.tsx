@@ -621,9 +621,20 @@ export default function ProveedoresPage() {
           </div>
         ) : (
           <>
-            <p className="text-sm text-slate-400 mb-4" aria-live="polite">
-              {totalResultados} proveedor{totalResultados !== 1 ? 'es' : ''} encontrado{totalResultados !== 1 ? 's' : ''}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <p className="text-sm text-slate-400" aria-live="polite">
+                {totalResultados} proveedor{totalResultados !== 1 ? 'es' : ''} encontrado{totalResultados !== 1 ? 's' : ''}
+              </p>
+              {sortBy === 'ranking' && (
+                <span
+                  data-testid="ranking-indicador"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-cyan-300"
+                >
+                  <TrendingUp className="w-3.5 h-3.5" />
+                  Ranking de proveedores
+                </span>
+              )}
+            </div>
 
             <div
               className={`grid md:grid-cols-2 lg:grid-cols-3 gap-6 transition-opacity ${
@@ -631,29 +642,42 @@ export default function ProveedoresPage() {
               }`}
               aria-busy={loading}
             >
-              {proveedores.map((prov) => (
+              {proveedores.map((prov, index) => {
+                const posicionRanking = (page - 1) * ITEMS_PER_PAGE + index + 1;
+                return (
                 <Card key={prov.id_perfil_proveedor ?? prov.id_usuario} hover className="h-full">
                   <div className="p-5">
                     {/* Header */}
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-14 h-14 bg-gradient-to-br from-blue-600 to-cyan-400 rounded-full flex items-center justify-center flex-shrink-0">
-                        <span className="text-white text-xl font-bold">
-                          {prov.nombre?.[0] || 'P'}
-                        </span>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-semibold text-white truncate">
-                            <Link href={`/proveedores/${prov.id_usuario}`} className="hover:text-cyan-300">
-                              {prov.nombre} {prov.apellido}
-                            </Link>
-                          </h3>
-                          {prov.proveedor_destacado && (
-                            <Award className="w-4 h-4 text-yellow-400 flex-shrink-0" aria-label="Proveedor destacado" />
-                          )}
+                    <div className="flex items-start justify-between gap-3 mb-4">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-14 h-14 bg-gradient-to-br from-blue-600 to-cyan-400 rounded-full flex items-center justify-center flex-shrink-0">
+                          <span className="text-white text-xl font-bold">
+                            {prov.nombre?.[0] || 'P'}
+                          </span>
                         </div>
-                        <p className="text-sm text-slate-400 truncate">{prov.rubro_principal || 'Proveedor'}</p>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-semibold text-white truncate">
+                              <Link href={`/proveedores/${prov.id_usuario}`} className="hover:text-cyan-300">
+                                {prov.nombre} {prov.apellido}
+                              </Link>
+                            </h3>
+                            {prov.proveedor_destacado && (
+                              <Award className="w-4 h-4 text-yellow-400 flex-shrink-0" aria-label="Proveedor destacado" />
+                            )}
+                          </div>
+                          <p className="text-sm text-slate-400 truncate">{prov.rubro_principal || 'Proveedor'}</p>
+                        </div>
                       </div>
+                      {sortBy === 'ranking' && (
+                        <span
+                          data-testid="ranking-posicion"
+                          title={`Posición #${posicionRanking} en el ranking`}
+                          className="inline-flex h-9 min-w-9 flex-shrink-0 items-center justify-center rounded-full border border-cyan-500/40 bg-cyan-500/10 px-2 text-sm font-bold text-cyan-300"
+                        >
+                          #{posicionRanking}
+                        </span>
+                      )}
                     </div>
 
                     {/* Rating */}
@@ -728,7 +752,8 @@ export default function ProveedoresPage() {
                     </Link>
                   </div>
                 </Card>
-              ))}
+                );
+              })}
             </div>
 
             {/* Pagination */}

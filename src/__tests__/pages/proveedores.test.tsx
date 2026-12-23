@@ -154,6 +154,8 @@ describe('ProveedoresPage', () => {
     });
 
     expect(await screen.findByText('Proveedor Ranking')).toBeInTheDocument();
+    expect(screen.getByTestId('ranking-indicador')).toHaveTextContent('Ranking');
+    expect(screen.getByTestId('ranking-posicion')).toHaveTextContent('#1');
 
     const llamadasProveedores = apiGetMock.mock.calls.filter(([url]) => url === '/proveedores');
     expect(llamadasProveedores).toHaveLength(1);
