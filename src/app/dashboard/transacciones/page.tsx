@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardTitle } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import Tooltip, { TOOLTIP_COMIENZO } from '@/components/ui/Tooltip';
 import api, { extractData } from '@/lib/api';
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
@@ -23,7 +24,7 @@ import {
   X,
   RotateCcw,
 } from 'lucide-react';
-import type { Transaccion } from '@/types';
+import type { HitoCuota, Transaccion } from '@/types';
 import CancelarOperacionModal from '@/components/transacciones/CancelarOperacionModal';
 
 const estadoColors: Record<string, string> = {
@@ -60,6 +61,15 @@ type Modal = 'conformidad' | 'reembolso' | 'parcelar' | null;
 
 const MODAL_COMIENZO_KEY = 'cd_modal_comienzo_visto';
 
+const ESTADOS_CANCELABLES = ['pendiente', 'en_proceso', 'en_custodia'];
+
+const cuotaCancelable = (t: Transaccion, h: HitoCuota) => {
+  if (!ESTADOS_CANCELABLES.includes(t.estado)) return false;
+  if (h.estado !== 'pendiente' || h.pagado) return false;
+  if (h.fecha_limite && new Date(h.fecha_limite).getTime() <= Date.now()) return false;
+  return true;
+};
+
 export default function TransaccionesPage() {
   const { comision_porcentaje, monto_maximo_pago_unico } = useConfigPublica();
   const router = useRouter();
@@ -73,6 +83,7 @@ export default function TransaccionesPage() {
   const [msg, setMsg] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null);
   const [modalComienzo, setModalComienzo] = useState(false);
   const [cancelarTx, setCancelarTx] = useState<Transaccion | null>(null);
+  const [cancelarHito, setCancelarHito] = useState<{ transaccion: Transaccion; hito: HitoCuota } | null>(null);
 
   const [porcentaje, setPorcentaje] = useState('100');
   const [comentario, setComentario] = useState('');
@@ -139,6 +150,19 @@ export default function TransaccionesPage() {
     } finally {
       setAccionando(null);
     }
+  };
+
+  const confirmarCancelarHito = async () => {
+    if (!cancelarHito) return;
+    const { transaccion, hito } = cancelarHito;
+    await accion(
+      transaccion.id_transaccion,
+      'post',
+      `/hitos/${hito.id_hito}/cancelar`,
+      undefined,
+      `Cuota #${hito.numero_hito} cancelada junto con las cuotas posteriores.`,
+    );
+    setCancelarHito(null);
   };
 
   const enviarConformidad = async () => {
@@ -519,13 +543,15 @@ export default function TransaccionesPage() {
                               className={`bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-center ${
                                 h.pagado
                                   ? 'text-cyan-400'
-                                  : h.estado === 'liberado'
-                                    ? 'text-green-400'
-                                    : h.estado === 'conformado'
-                                      ? 'text-cyan-400'
-                                      : h.estado === 'completado'
-                                        ? 'text-blue-400'
-                                        : 'text-slate-400'
+                                  : h.estado === 'cancelado'
+                                    ? 'text-red-400'
+                                    : h.estado === 'liberado'
+                                      ? 'text-green-400'
+                                      : h.estado === 'conformado'
+                                        ? 'text-cyan-400'
+                                        : h.estado === 'completado'
+                                          ? 'text-blue-400'
+                                          : 'text-slate-400'
                               }`}
                             >
                               {h.pagado ? 'pagado' : h.estado.replace('_', ' ')}
@@ -553,6 +579,25 @@ export default function TransaccionesPage() {
                             ))}
                         </div>
                       )}
+                      {(esCliente || esProveedor) &&
+                        t.hitos?.some((h) => cuotaCancelable(t, h)) && (
+                          <div className="flex flex-wrap gap-2 mt-1">
+                            {t.hitos
+                              ?.filter((h) => cuotaCancelable(t, h))
+                              .map((h) => (
+                                <Button
+                                  key={`cancelar-${h.id_hito}`}
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={!!accionando}
+                                  onClick={() => setCancelarHito({ transaccion: t, hito: h })}
+                                >
+                                  <XCircle className="w-4 h-4 mr-1" />
+                                  Cancelar cuota #{h.numero_hito}
+                                </Button>
+                              ))}
+                          </div>
+                        )}
                     </div>
                   )}
                   <span className={`px-3 py-1 rounded-full text-xs font-medium ${estadoColors[t.estado] || 'text-slate-400 bg-slate-700/50'}`}>
@@ -1060,6 +1105,39 @@ export default function TransaccionesPage() {
         loading={!!accionando}
         onClose={() => setCancelarTx(null)}
         onConfirm={confirmarCancelacion}
+      />
+
+      <ConfirmDialog
+        open={!!cancelarHito}
+        titulo={
+          cancelarHito
+            ? `Cancelar cuota #${cancelarHito.hito.numero_hito}`
+            : 'Cancelar cuota'
+        }
+        mensaje={(() => {
+          if (!cancelarHito) return '';
+          const posteriores = (cancelarHito.transaccion.hitos ?? []).filter(
+            (h) =>
+              h.numero_hito > cancelarHito.hito.numero_hito && h.estado !== 'cancelado',
+          );
+          const detallePosteriores =
+            posteriores.length > 0
+              ? ` También se cancelarán las cuotas posteriores: ${posteriores
+                  .map((h) => `#${h.numero_hito}`)
+                  .join(', ')}.`
+              : '';
+          return `Se cancelará la cuota #${cancelarHito.hito.numero_hito} (${formatCurrency(
+            cancelarHito.hito.monto,
+          )})${detallePosteriores} Esta acción no se puede deshacer.`;
+        })()}
+        confirmLabel="Sí, cancelar cuota"
+        cancelLabel="Volver"
+        variant="danger"
+        loading={!!accionando}
+        onConfirm={() => {
+          void confirmarCancelarHito();
+        }}
+        onCancel={() => setCancelarHito(null)}
       />
 
       {/* Modal parcelar en cuotas */}

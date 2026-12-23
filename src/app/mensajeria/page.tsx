@@ -34,6 +34,12 @@ const DIAS_RESALTE_NO_LEIDO = 90;
 const MS_POR_DIA = 86_400_000;
 const INTERVALO_REFRESCO_MS = 8000;
 
+const cuotaCancelable = (estadoTransaccion: string | undefined, h: HitoCuota) =>
+  ['pendiente', 'en_proceso', 'en_custodia'].includes(estadoTransaccion ?? '') &&
+  h.estado === 'pendiente' &&
+  !h.pagado &&
+  (!h.fecha_limite || new Date(h.fecha_limite).getTime() > Date.now());
+
 export default function MensajeriaPage() {
   const { user } = useAuthStore();
   const router = useRouter();
@@ -94,6 +100,8 @@ export default function MensajeriaPage() {
   const [cancelarOperacionAbierto, setCancelarOperacionAbierto] = useState(false);
   const [cancelandoOperacion, setCancelandoOperacion] = useState(false);
   const [mensajeCancelacion, setMensajeCancelacion] = useState<string | null>(null);
+  const [cancelarHito, setCancelarHito] = useState<HitoCuota | null>(null);
+  const [cancelandoHito, setCancelandoHito] = useState(false);
   const [ajustando, setAjustando] = useState(false);
   const [ajusteAbierto, setAjusteAbierto] = useState(false);
   const [motivoAjuste, setMotivoAjuste] = useState('');
@@ -634,7 +642,9 @@ export default function MensajeriaPage() {
     const cuota =
       idHito != null
         ? cuotasCanal.find((h) => h.id_hito === idHito)
-        : cuotasCanal.find((h) => !h.pagado && !h.fecha_liberacion);
+        : cuotasCanal.find(
+            (h) => !h.pagado && !h.fecha_liberacion && h.estado !== 'cancelado',
+          );
     const query = cuota
       ? `?id_transaccion=${selectedCanal.id_transaccion}&id_hito=${cuota.id_hito}`
       : `?id_transaccion=${selectedCanal.id_transaccion}`;
@@ -727,6 +737,25 @@ export default function MensajeriaPage() {
     }
   };
 
+  const cancelarCuota = async () => {
+    if (!cancelarHito || !selectedCanal?.id_transaccion) return;
+    setCancelandoHito(true);
+    setError(null);
+    try {
+      await api.post(`/hitos/${cancelarHito.id_hito}/cancelar`);
+      setMensajeCancelacion(
+        `Cuota #${cancelarHito.numero_hito} cancelada junto con las cuotas posteriores.`,
+      );
+      setCancelarHito(null);
+      await cargarHitos(selectedCanal.id_transaccion);
+      await refrescarCanal(selectedCanal.id_canal);
+    } catch (e: unknown) {
+      setError(mensajeError(e, 'No se pudo cancelar la cuota'));
+    } finally {
+      setCancelandoHito(false);
+    }
+  };
+
   const otroParticipante = (canal: CanalComunicacion): Partial<Usuario> | null | undefined => {
     if (!user) return null;
     return canal.id_cliente === user.id_usuario ? canal.proveedor : canal.cliente;
@@ -792,7 +821,7 @@ export default function MensajeriaPage() {
   const yaFirmeAcuerdo = !!user && firmasExitosas.some((f) => f.id_usuario === user.id_usuario);
   const acuerdoFirmado = contratoAcuerdo?.estado === 'firmado';
   const cuotasPendientes = cuotasCanal.filter(
-    (h) => !h.pagado && !h.fecha_liberacion,
+    (h) => !h.pagado && !h.fecha_liberacion && h.estado !== 'cancelado',
   );
   const todasCuotasPagadas =
     cuotasCanal.length > 0 && cuotasPendientes.length === 0;
@@ -1430,6 +1459,37 @@ export default function MensajeriaPage() {
             onConfirm={() => { void enviarPresupuesto(); }}
             onCancel={() => setConfirmandoEnvioPresupuesto(false)}
           />
+
+          <ConfirmDialog
+            open={!!cancelarHito}
+            titulo={
+              cancelarHito
+                ? `Cancelar cuota #${cancelarHito.numero_hito}`
+                : 'Cancelar cuota'
+            }
+            mensaje={(() => {
+              if (!cancelarHito) return '';
+              const posteriores = cuotasCanal.filter(
+                (h) =>
+                  h.numero_hito > cancelarHito.numero_hito && h.estado !== 'cancelado',
+              );
+              const detallePosteriores =
+                posteriores.length > 0
+                  ? ` También se cancelarán las cuotas posteriores: ${posteriores
+                      .map((h) => `#${h.numero_hito}`)
+                      .join(', ')}.`
+                  : '';
+              return `Se cancelará la cuota #${cancelarHito.numero_hito} (${formatCurrency(
+                Number(cancelarHito.monto),
+              )})${detallePosteriores} Esta acción no se puede deshacer.`;
+            })()}
+            confirmLabel="Sí, cancelar cuota"
+            cancelLabel="Volver"
+            variant="danger"
+            loading={cancelandoHito}
+            onConfirm={() => { void cancelarCuota(); }}
+            onCancel={() => setCancelarHito(null)}
+          />
         </div>
 
         {/* Chat */}
@@ -2003,19 +2063,41 @@ export default function MensajeriaPage() {
                                     </div>
                                     <div className="text-right">
                                       <p className="text-white">{formatCurrency(Number(h.monto))}</p>
-                                      <span className={h.pagado ? 'text-green-400' : 'text-slate-400'}>
+                                      <span
+                                        className={
+                                          h.pagado
+                                            ? 'text-green-400'
+                                            : h.estado === 'cancelado'
+                                              ? 'text-red-400'
+                                              : 'text-slate-400'
+                                        }
+                                      >
                                         {h.pagado ? 'Pagada' : h.estado.replace('_', ' ')}
                                       </span>
                                     </div>
-                                    {acuerdoFirmado && !h.pagado && (
-                                      <button
-                                        onClick={() => irAPagarCuota(h.id_hito)}
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-700 text-white font-semibold"
-                                      >
-                                        <Wallet className="w-3 h-3" />
-                                        Pagar
-                                      </button>
-                                    )}
+                                    <div className="flex items-center gap-1">
+                                      {acuerdoFirmado && !h.pagado && h.estado !== 'cancelado' && (
+                                        <button
+                                          onClick={() => irAPagarCuota(h.id_hito)}
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-600 hover:bg-cyan-700 text-white font-semibold"
+                                        >
+                                          <Wallet className="w-3 h-3" />
+                                          Pagar
+                                        </button>
+                                      )}
+                                      {cuotaCancelable(transaccionCanal?.estado, h) && (
+                                        <button
+                                          onClick={() => {
+                                            setError(null);
+                                            setCancelarHito(h);
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-500/40 hover:border-red-400 text-red-400 hover:text-red-300 font-semibold"
+                                        >
+                                          <X className="w-3 h-3" />
+                                          Cancelar
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
                                 ))}
                               </div>

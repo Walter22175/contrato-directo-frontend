@@ -799,4 +799,126 @@ describe('MensajeriaPage (resaltado de mensajes sin leer)', () => {
       responseType: 'blob',
     });
   });
+
+  it('permite al cliente cancelar una cuota no vencida desde el acuerdo', async () => {
+    const futura = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    const contrato = {
+      id_contrato: 'contrato-1',
+      id_transaccion: 'tx-1',
+      tipo_contrato: 'servicio',
+      incluye_iva: false,
+      estado: 'firmado',
+      fecha_generacion: reciente,
+      firmas: [
+        {
+          id_firma: 'firma-cliente',
+          id_contrato: 'contrato-1',
+          id_usuario: 'test-user-id',
+          proveedor_firma: 'docusign',
+          fecha_firma: reciente,
+          estado: 'exitosa',
+        },
+        {
+          id_firma: 'firma-proveedor',
+          id_contrato: 'contrato-1',
+          id_usuario: 'proveedor-1',
+          proveedor_firma: 'docusign',
+          fecha_firma: reciente,
+          estado: 'exitosa',
+        },
+      ],
+    };
+    const transaccion = {
+      id_transaccion: 'tx-1',
+      id_cliente: 'test-user-id',
+      id_proveedor: 'proveedor-1',
+      monto_acordado: 250000,
+      moneda: 'ARS',
+      comision_porcentaje: 8,
+      comision_monto: 20000,
+      estado: 'en_custodia',
+      tipo_transaccion: 'servicio',
+      fecha_creacion: reciente,
+      servicio: { id_servicio: 3, nombre: 'Plomería' },
+    };
+    const canal = baseCanal(1, {
+      id_transaccion: 'tx-1',
+      transaccion,
+      presupuesto_monto: '250000.00',
+      presupuesto_moneda: 'ARS',
+      presupuesto_enviado_en: reciente,
+      servicio: { id_servicio: 3, nombre: 'Plomería' },
+    });
+    const hitos = [
+      {
+        id_hito: 101,
+        id_transaccion: 'tx-1',
+        numero_hito: 1,
+        monto: 125000,
+        estado: 'pendiente',
+        fecha_limite: futura,
+        pagado: false,
+      },
+      {
+        id_hito: 102,
+        id_transaccion: 'tx-1',
+        numero_hito: 2,
+        monto: 125000,
+        estado: 'pendiente',
+        fecha_limite: futura,
+        pagado: false,
+      },
+    ];
+    const respuesta = (payload: unknown) => ({
+      data: { statusCode: 200, timestamp: '', data: payload },
+    });
+
+    (api.get as jest.Mock).mockImplementation((url: string) => {
+      if (url === '/mensajeria/canales') {
+        return Promise.resolve(respuesta({ data: [canal], meta: { total: 1 } }));
+      }
+      if (url === '/mensajeria/canales/1') {
+        return Promise.resolve(respuesta(canal));
+      }
+      if (url === '/mensajeria/canales/1/mensajes' || url === '/mensajeria/canales/1/presupuestos') {
+        return Promise.resolve(respuesta({ data: [], meta: { total: 0 } }));
+      }
+      if (url === '/contratos') {
+        return Promise.resolve(respuesta({ data: [contrato], meta: { total: 1 } }));
+      }
+      if (url === '/hitos/transaccion/tx-1') {
+        return Promise.resolve(respuesta(hitos));
+      }
+      return Promise.resolve(respuesta({}));
+    });
+    (api.post as jest.Mock).mockResolvedValue(respuesta({}));
+
+    await act(async () => {
+      render(<MensajeriaPage />);
+    });
+    await act(async () => {
+      fireEvent.click(filaDe('Contacto1 Prueba'));
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText('Cuotas del acuerdo')).toBeInTheDocument();
+
+    const botonesCancelar = screen.getAllByRole('button', { name: /^Cancelar$/i });
+    expect(botonesCancelar).toHaveLength(2);
+
+    fireEvent.click(botonesCancelar[0]);
+    expect(
+      screen.getByRole('dialog', { name: 'Cancelar cuota #1' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/también se cancelarán las cuotas posteriores: #2/i),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('confirm-accept'));
+      await Promise.resolve();
+    });
+
+    expect(api.post).toHaveBeenCalledWith('/hitos/101/cancelar');
+  });
 });

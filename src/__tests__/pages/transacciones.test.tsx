@@ -41,6 +41,21 @@ const mockearLista = (lista: unknown[]) => {
   );
 };
 
+const fechaFutura = () => new Date(Date.now() + 30 * 86_400_000).toISOString();
+const fechaPasada = () => new Date(Date.now() - 86_400_000).toISOString();
+
+const hitoBase = (overrides: Record<string, unknown> = {}) => ({
+  id_hito: 101,
+  id_transaccion: 'tx-1',
+  numero_hito: 1,
+  descripcion: 'Cuota 1',
+  monto: 500,
+  estado: 'pendiente',
+  fecha_limite: null,
+  pagado: false,
+  ...overrides,
+});
+
 describe('TransaccionesPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -237,5 +252,119 @@ describe('TransaccionesPage', () => {
         explicacion: 'Ya resolví el trabajo de otra forma.',
       },
     );
+  });
+
+  it('permite cancelar una cuota pendiente no vencida y avisa por las posteriores', async () => {
+    mockearLista([
+      txBase({
+        hitos: [
+          hitoBase({
+            id_hito: 101,
+            numero_hito: 1,
+            estado: 'liberado',
+            pagado: true,
+            fecha_limite: fechaPasada(),
+          }),
+          hitoBase({
+            id_hito: 102,
+            numero_hito: 2,
+            fecha_limite: fechaFutura(),
+          }),
+          hitoBase({
+            id_hito: 103,
+            numero_hito: 3,
+            fecha_limite: fechaFutura(),
+          }),
+        ],
+      }),
+    ]);
+    (api.post as jest.Mock).mockResolvedValue({ data: {} });
+    await act(async () => {
+      render(<TransaccionesPage />);
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /cancelar cuota #2/i }),
+    );
+
+    expect(
+      screen.getByText(/también se cancelarán las cuotas posteriores: #3/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('confirm-accept'));
+    await act(async () => {});
+
+    expect(api.post).toHaveBeenCalledWith('/hitos/102/cancelar', undefined);
+  });
+
+  it('no ofrece cancelar cuotas vencidas, pagadas ni ya canceladas', async () => {
+    mockearLista([
+      txBase({
+        hitos: [
+          hitoBase({
+            id_hito: 101,
+            numero_hito: 1,
+            fecha_limite: fechaPasada(),
+          }),
+          hitoBase({
+            id_hito: 102,
+            numero_hito: 2,
+            estado: 'pagado',
+            pagado: true,
+            fecha_limite: fechaFutura(),
+          }),
+          hitoBase({
+            id_hito: 103,
+            numero_hito: 3,
+            estado: 'cancelado',
+            fecha_limite: fechaFutura(),
+          }),
+          hitoBase({
+            id_hito: 104,
+            numero_hito: 4,
+            fecha_limite: fechaFutura(),
+          }),
+        ],
+      }),
+    ]);
+    await act(async () => {
+      render(<TransaccionesPage />);
+    });
+
+    expect(
+      screen.queryByRole('button', { name: /cancelar cuota #1/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /cancelar cuota #2/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /cancelar cuota #3/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /cancelar cuota #4/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('permite al proveedor cancelar una cuota pendiente no vencida', async () => {
+    mockearLista([
+      txBase({
+        id_cliente: 'otro-cliente',
+        id_proveedor: 'test-user-id',
+        hitos: [
+          hitoBase({
+            id_hito: 201,
+            numero_hito: 1,
+            fecha_limite: fechaFutura(),
+          }),
+        ],
+      }),
+    ]);
+    await act(async () => {
+      render(<TransaccionesPage />);
+    });
+
+    expect(
+      screen.getByRole('button', { name: /cancelar cuota #1/i }),
+    ).toBeInTheDocument();
   });
 });
