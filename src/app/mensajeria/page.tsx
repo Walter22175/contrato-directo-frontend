@@ -15,7 +15,7 @@ import { useConfigPublica } from '@/hooks/useConfigPublica';
 import {
   MessageSquare, Send, Plus, ArrowLeft, Clock, User,
   DollarSign, Check, CheckCheck, Loader2, X, Lock, BadgeCheck, Wallet,
-  FileText, PenLine, Eye, Handshake, Megaphone, AlertCircle, Star, Briefcase
+  FileText, PenLine, Eye, Handshake, Megaphone, AlertCircle, Star, Briefcase, ArrowDownLeft
 } from 'lucide-react';
 import type { CanalComunicacion, MensajePrivado, Usuario, Presupuesto, Contrato, HitoCuota, Transaccion, Valoracion } from '@/types';
 
@@ -39,6 +39,9 @@ const cuotaCancelable = (estadoTransaccion: string | undefined, h: HitoCuota) =>
   h.estado === 'pendiente' &&
   !h.pagado &&
   (!h.fecha_limite || new Date(h.fecha_limite).getTime() > Date.now());
+
+const nombreCompleto = (persona?: { nombre?: string; apellido?: string } | null) =>
+  [persona?.nombre, persona?.apellido].filter(Boolean).join(' ').trim();
 
 export default function MensajeriaPage() {
   const { user } = useAuthStore();
@@ -1591,6 +1594,14 @@ export default function MensajeriaPage() {
                   <>
                     {mensajes.map((m) => {
                       const esYo = m.id_emisor === user?.id_usuario;
+                      const nombreRemitente = esYo
+                        ? 'Vos'
+                        : nombreCompleto(m.emisor) || nombreCompleto(otroParticipante(selectedCanal)) || 'La otra parte';
+                      const rolRemitente = m.id_emisor === selectedCanal.id_proveedor
+                        ? 'Proveedor'
+                        : m.id_emisor === selectedCanal.id_cliente
+                          ? 'Cliente'
+                          : null;
                       return (
                         <div
                           key={m.id_mensaje}
@@ -1598,11 +1609,40 @@ export default function MensajeriaPage() {
                         >
                           <div className={`max-w-[80%] p-3 rounded-lg ${
                             esYo
-                              ? 'bg-cyan-600 text-white'
+                              ? 'bg-cyan-600 text-white rounded-tr-sm'
                               : m.leido
-                                ? 'bg-slate-800 text-slate-200'
-                                : 'bg-emerald-900/50 text-emerald-50 border border-emerald-500/60 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
+                                ? 'bg-slate-800 text-slate-200 rounded-tl-sm'
+                                : 'bg-emerald-900/50 text-emerald-50 border border-emerald-500/60 shadow-[0_0_10px_rgba(16,185,129,0.25)] rounded-tl-sm'
                           }`}>
+                            <div className={`mb-1.5 flex items-center gap-2 text-[11px] leading-none ${esYo ? 'justify-end' : 'justify-start'}`}>
+                              <span
+                                data-testid="mensaje-remitente"
+                                className={`font-semibold ${esYo ? 'text-white' : m.leido ? 'text-slate-100' : 'text-emerald-100'}`}
+                              >
+                                {nombreRemitente}
+                              </span>
+                              {rolRemitente && (
+                                <span
+                                  data-testid="mensaje-rol"
+                                  className={`text-[10px] font-medium ${esYo ? 'text-cyan-100/80' : 'text-slate-400'}`}
+                                >
+                                  {rolRemitente}
+                                </span>
+                              )}
+                              <span
+                                data-testid="mensaje-direccion"
+                                className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                  esYo
+                                    ? 'bg-cyan-800/50 text-cyan-50'
+                                    : m.leido
+                                      ? 'bg-slate-700 text-slate-300'
+                                      : 'bg-emerald-500/20 text-emerald-200'
+                                }`}
+                              >
+                                {esYo ? <Send className="w-2.5 h-2.5" /> : <ArrowDownLeft className="w-2.5 h-2.5" />}
+                                {esYo ? 'Enviaste' : 'Recibiste'}
+                              </span>
+                            </div>
                             <p className="text-[15px] whitespace-pre-wrap break-words">{m.contenido}</p>
                             <p className="text-xs mt-1 text-right flex items-center justify-end gap-1">
                               <span className={esYo ? 'text-cyan-100/80' : 'text-slate-400'}>

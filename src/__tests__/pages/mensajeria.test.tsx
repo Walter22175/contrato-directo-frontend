@@ -192,13 +192,15 @@ describe('MensajeriaPage (resaltado de mensajes sin leer)', () => {
 
   it('muestra "Enviado" y "Visto" en los mensajes propios según su estado de lectura', async () => {
     const canal = baseCanal(1, {
+      tipo_canal: 'transaccion',
+      id_transaccion: 'tx-1',
       mensajes_sin_leer: 0,
       ultimo_mensaje: { fecha_envio: hace100Dias, id_emisor: 'test-user-id' },
     });
     const mensajes = [
       { id_mensaje: 11, id_canal: 1, id_emisor: 'test-user-id', contenido: 'Mensaje propio leído', leido: true, fecha_envio: reciente },
       { id_mensaje: 12, id_canal: 1, id_emisor: 'test-user-id', contenido: 'Mensaje propio pendiente', leido: false, fecha_envio: reciente },
-      { id_mensaje: 13, id_canal: 1, id_emisor: 'proveedor-1', contenido: 'Respuesta ajena', leido: false, fecha_envio: reciente },
+      { id_mensaje: 13, id_canal: 1, id_emisor: 'proveedor-1', emisor: { nombre: 'Carlos', apellido: 'Perez' }, contenido: 'Respuesta ajena', leido: false, fecha_envio: reciente },
     ];
     (api.get as jest.Mock).mockImplementation((url: string) => {
       if (url === '/mensajeria/canales') {
@@ -235,6 +237,17 @@ describe('MensajeriaPage (resaltado de mensajes sin leer)', () => {
     // El estado de lectura solo se muestra en mensajes enviados por mí.
     expect(screen.getAllByText('Visto')).toHaveLength(1);
     expect(screen.getAllByText('Enviado')).toHaveLength(1);
+
+    // Cada globo identifica al hablante y si el mensaje fue enviado o recibido.
+    expect(
+      screen.getAllByTestId('mensaje-remitente').map((el) => el.textContent)
+    ).toEqual(['Vos', 'Vos', 'Carlos Perez']);
+    expect(
+      screen.getAllByTestId('mensaje-rol').map((el) => el.textContent)
+    ).toEqual(['Cliente', 'Cliente', 'Proveedor']);
+    expect(
+      screen.getAllByTestId('mensaje-direccion').map((el) => el.textContent?.trim())
+    ).toEqual(['Enviaste', 'Enviaste', 'Recibiste']);
   });
 
   it('agrupa en un solo contenedor los chats con el mismo usuario', async () => {
