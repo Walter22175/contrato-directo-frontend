@@ -44,6 +44,62 @@ describe('Chatbot', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('se cierra al hacer clic fuera del contenedor', async () => {
+    render(<Chatbot />);
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Abrir asistente virtual'));
+    });
+    expect(screen.getByText('Asistente Virtual')).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.mouseDown(document.body);
+    });
+
+    expect(screen.queryByText('Asistente Virtual')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Abrir asistente virtual')).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Abrir asistente virtual'));
+    });
+    await act(async () => {
+      fireEvent.click(document.body);
+    });
+
+    expect(screen.queryByText('Asistente Virtual')).not.toBeInTheDocument();
+  });
+
+  it('sigue abierto al elegir una sugerencia aunque el botón se desmonte', async () => {
+    render(<Chatbot />);
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Abrir asistente virtual'));
+    });
+
+    const sugerencia = screen.getByRole('button', { name: '¿Cómo me registro?' });
+    const quitarBoton = () => sugerencia.remove();
+    document.body.addEventListener('click', quitarBoton, { once: true });
+
+    await act(async () => {
+      fireEvent.click(sugerencia);
+      document.body.removeEventListener('click', quitarBoton);
+    });
+
+    expect(screen.getByText('Asistente Virtual')).toBeInTheDocument();
+    expect(screen.getByText('¿Cómo me registro?')).toBeInTheDocument();
+  });
+
+  it('no se cierra al hacer clic dentro del contenedor', async () => {
+    render(<Chatbot />);
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Abrir asistente virtual'));
+    });
+
+    await act(async () => {
+      fireEvent.mouseDown(screen.getByText('Asistente Virtual'));
+    });
+
+    expect(screen.getByText('Asistente Virtual')).toBeInTheDocument();
+  });
+
   it('answers a known question with a link and notifies the backend', async () => {
     render(<Chatbot />);
     await act(async () => {

@@ -389,6 +389,7 @@ export default function Chatbot() {
   const [escribiendo, setEscribiendo] = useState(false);
   const [mostrarWhatsapp, setMostrarWhatsapp] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contenedorRef = useRef<HTMLDivElement>(null);
   const idConversacionRef = useRef<string | null>(null);
   const promesaConversacionRef = useRef<Promise<string | null> | null>(null);
 
@@ -397,6 +398,34 @@ export default function Chatbot() {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [mensajes, escribiendo]);
+
+  useEffect(() => {
+    if (!abierto) return;
+
+    const cerrarSiEsFuera = (event: MouseEvent | TouchEvent) => {
+      const contenedor = contenedorRef.current;
+      if (!contenedor) return;
+
+      const ruta = typeof event.composedPath === 'function' ? event.composedPath() : [];
+      const objetivo = event.target as Node | null;
+      const dentro =
+        ruta.includes(contenedor) || (!!objetivo && contenedor.contains(objetivo));
+
+      if (!dentro) {
+        setAbierto(false);
+      }
+    };
+
+    document.addEventListener('mousedown', cerrarSiEsFuera);
+    document.addEventListener('touchstart', cerrarSiEsFuera);
+    document.addEventListener('click', cerrarSiEsFuera);
+
+    return () => {
+      document.removeEventListener('mousedown', cerrarSiEsFuera);
+      document.removeEventListener('touchstart', cerrarSiEsFuera);
+      document.removeEventListener('click', cerrarSiEsFuera);
+    };
+  }, [abierto]);
 
   const agregarMensaje = (msg: Omit<Mensaje, 'id' | 'fecha'>) => {
     setMensajes((prev) => [
@@ -505,7 +534,10 @@ export default function Chatbot() {
   // VENTANA ABIERTA
   // ============================================================
   return (
-    <div className="fixed bottom-4 left-4 right-4 z-[60] sm:bottom-6 sm:left-auto sm:right-6 sm:w-80">
+    <div
+      ref={contenedorRef}
+      className="fixed bottom-4 left-4 right-4 z-[60] sm:bottom-6 sm:left-auto sm:right-6 sm:w-80"
+    >
       <Card className="flex h-[min(clamp(27rem,38vw,32rem),calc(100dvh-var(--header-height)-1.5rem))] flex-col overflow-hidden border-[#05a1c9]/50 bg-[#071b2a] p-0 shadow-2xl shadow-[#05a1c9]/15">
         {/* Header */}
         <div className="galileo-gradient flex shrink-0 items-center justify-between p-3">
