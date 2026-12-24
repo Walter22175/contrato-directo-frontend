@@ -126,6 +126,7 @@ export default function Sidebar({ role = 'cliente' }: { role?: string }) {
   const abierta = useUiStore((s) => s.sidebarAbierta);
   const cerrar = useUiStore((s) => s.cerrarSidebar);
   const [mensajesSinLeer, setMensajesSinLeer] = useState(0);
+  const [footerOffset, setFooterOffset] = useState(0);
 
   const fetchSinLeer = useCallback(async () => {
     if (!isAuthenticated) {
@@ -160,6 +161,52 @@ export default function Sidebar({ role = 'cliente' }: { role?: string }) {
     window.addEventListener('mensajeria:leidos', onLeidos);
     return () => window.removeEventListener('mensajeria:leidos', onLeidos);
   }, [fetchSinLeer]);
+
+  useEffect(() => {
+    const actualizarOffsetFooter = () => {
+      const esEscritorio =
+        typeof window.matchMedia !== 'function' ||
+        window.matchMedia('(min-width: 768px)').matches;
+      if (!esEscritorio) {
+        setFooterOffset((prev) => (prev === 0 ? prev : 0));
+        return;
+      }
+
+      const footer = document.querySelector('footer');
+      if (!footer) {
+        setFooterOffset((prev) => (prev === 0 ? prev : 0));
+        return;
+      }
+
+      const topFooter = footer.getBoundingClientRect().top;
+      const headerHeight =
+        parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue('--header-height'),
+        ) || 0;
+      const maxOffset = Math.max(0, window.innerHeight - headerHeight);
+      const offset = Math.min(
+        Math.max(0, window.innerHeight - topFooter),
+        maxOffset,
+      );
+
+      setFooterOffset((prev) => (prev === offset ? prev : offset));
+    };
+
+    actualizarOffsetFooter();
+    window.addEventListener('scroll', actualizarOffsetFooter, { passive: true });
+    window.addEventListener('resize', actualizarOffsetFooter);
+    const observer =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(actualizarOffsetFooter)
+        : null;
+    if (observer) observer.observe(document.body);
+
+    return () => {
+      window.removeEventListener('scroll', actualizarOffsetFooter);
+      window.removeEventListener('resize', actualizarOffsetFooter);
+      observer?.disconnect();
+    };
+  }, [pathname]);
   const roles = getRolesActivos(user);
   const esSuperAdmin = roles.some((r) => r === 'super_admin');
   const adminLinksVisibles = adminLinks.filter((link) =>
@@ -206,15 +253,16 @@ export default function Sidebar({ role = 'cliente' }: { role?: string }) {
         />
       )}
       <aside
+        style={{ bottom: `${footerOffset}px` }}
         className={cn(
-          'fixed left-0 top-[var(--header-height)] bottom-0 z-40 flex w-64 flex-col border-r border-inkline-violet/60 bg-deep-indigo transition-transform duration-200',
+          'fixed left-0 top-[var(--header-height)] bottom-0 z-40 flex w-64 flex-col overflow-hidden border-r border-inkline-violet/60 bg-deep-indigo transition-transform duration-200',
           abierta ? 'translate-x-0' : '-translate-x-full',
           'md:z-30 md:translate-x-0',
         )}
       >
         <nav
           ref={navRef}
-          className="relative p-4 space-y-1 flex-1 overflow-y-auto overflow-x-hidden"
+          className="relative min-h-0 p-4 space-y-1 flex-1 overflow-y-auto overflow-x-hidden"
         >
           {links.map((link) => {
             const Icon = link.icon;

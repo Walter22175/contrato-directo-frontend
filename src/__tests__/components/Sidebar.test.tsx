@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '../pages/setup';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import api from '@/lib/api';
 import Sidebar from '@/components/layout/Sidebar';
 import { useAuthStore } from '@/store/auth';
@@ -50,6 +50,37 @@ describe('Sidebar', () => {
     } finally {
       if (implementacionOriginal) {
         authStore.mockImplementation(implementacionOriginal);
+      }
+    }
+  });
+
+  it('acompaña al footer y mantiene el menú scrolleable al reducirse', () => {
+    const footer = document.createElement('footer');
+    footer.getBoundingClientRect = () => ({ top: 700 }) as DOMRect;
+    document.body.appendChild(footer);
+
+    const descriptorInnerHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    Object.defineProperty(window, 'innerHeight', {
+      configurable: true,
+      writable: true,
+      value: 900,
+    });
+
+    try {
+      render(<Sidebar />);
+
+      const aside = screen.getByRole('complementary');
+      expect(aside.style.bottom).toBe('200px');
+      expect(screen.getByRole('navigation')).toHaveClass('overflow-y-auto');
+
+      footer.getBoundingClientRect = () => ({ top: 400 }) as DOMRect;
+      fireEvent.scroll(window);
+
+      expect(aside.style.bottom).toBe('500px');
+    } finally {
+      footer.remove();
+      if (descriptorInnerHeight) {
+        Object.defineProperty(window, 'innerHeight', descriptorInnerHeight);
       }
     }
   });
