@@ -175,8 +175,11 @@ describe('InicioServicioPage', () => {
     expect(screen.getByText('$ 1.000')).toBeInTheDocument();
     expect(screen.getByText('−$ 80')).toBeInTheDocument();
     expect(screen.getByText('$ 920')).toBeInTheDocument();
-    expect(screen.getByText('($ 276)')).toBeInTheDocument();
-    expect(screen.getByText('Pendiente')).toBeInTheDocument();
+    expect(screen.getByText('($ 276)')).toHaveClass(
+      'font-bold',
+      'text-yellow-400',
+    );
+    expect(screen.getByText('Pendiente')).toHaveClass('text-yellow-400');
   });
 
   it('calcula el anticipo sobre cada cuota y muestra total y progreso', async () => {

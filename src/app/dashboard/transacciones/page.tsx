@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Card, CardTitle } from '@/components/ui/Card';
@@ -506,104 +506,118 @@ export default function TransaccionesPage() {
                     <p className="text-lg font-bold text-white">{formatCurrency(t.monto_acordado)}</p>
                     <p className="text-xs text-slate-500">{formatDate(t.fecha_creacion)}</p>
                   </div>
-                  {t.hitos && t.hitos.length > 0 && (
-                    <div className="flex flex-col gap-1 mt-2">
-                      <div className="text-xs font-medium text-slate-300 mb-1">
-                        Cuotas / Hitos ({t.hitos?.length})
-                      </div>
-                      <div className="grid grid-cols-4 gap-2 text-xs">
-                        <div className="bg-slate-700/40 px-2 py-1 rounded text-center">
-                          <span className="text-slate-400">N°</span>
-                        </div>
-                        <div className="bg-slate-700/40 px-2 py-1 rounded text-center">
-                          <span className="text-slate-400">Vencimiento</span>
-                        </div>
-                        <div className="bg-slate-700/40 px-2 py-1 rounded text-right">
-                          <span className="text-slate-400">Valor</span>
-                        </div>
-                        <div className="bg-slate-700/40 px-2 py-1 rounded text-center">
-                          <span className="text-slate-400">Estado</span>
-                        </div>
-                        {t.hitos?.map((h) => (
-                          <React.Fragment key={h.id_hito}>
-                            <div className="bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded">
-                              <span className="text-cyan-400 text-center block">{h.numero_hito}</span>
-                            </div>
-                            <div
-                              className={`bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-center ${
-                                h.estado === 'pendiente' ? 'text-yellow-400' : 'text-slate-400'
-                              }`}
-                            >
-                              {h.fecha_limite ? formatDate(h.fecha_limite) : '—'}
-                            </div>
-                            <div className="bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-right">
-                              {formatCurrency(h.monto)}
-                            </div>
-                            <div
-                              className={`bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-center ${
-                                h.pagado
-                                  ? 'text-cyan-400'
-                                  : h.estado === 'cancelado'
-                                    ? 'text-red-400'
-                                    : h.estado === 'liberado'
-                                      ? 'text-green-400'
-                                      : h.estado === 'conformado'
-                                        ? 'text-cyan-400'
-                                        : h.estado === 'completado'
-                                          ? 'text-blue-400'
-                                          : 'text-slate-400'
-                              }`}
-                            >
-                              {h.pagado ? 'pagado' : h.estado.replace('_', ' ')}
-                            </div>
-                          </React.Fragment>
-                        ))}
-                      </div>
-                      {esCliente && (
-                        <div className="flex flex-wrap gap-2 mt-1">
-                          {t.hitos
-                            ?.filter((h) => h.estado === 'pendiente' && !h.pagado)
-                            .map((h) => (
-                              <Button
-                                key={h.id_hito}
-                                size="sm"
-                                onClick={() =>
-                                  router.push(
-                                    `/checkout?id_transaccion=${t.id_transaccion}&id_hito=${h.id_hito}`,
-                                  )
-                                }
-                              >
-                                <CreditCard className="w-4 h-4 mr-1" />
-                                Pagar Cuota #{h.numero_hito}
-                              </Button>
-                            ))}
-                        </div>
-                      )}
-                      {(esCliente || esProveedor) &&
-                        t.hitos?.some((h) => cuotaCancelable(t, h)) && (
-                          <div className="flex flex-wrap gap-2 mt-1">
-                            {t.hitos
-                              ?.filter((h) => cuotaCancelable(t, h))
-                              .map((h) => (
-                                <Button
-                                  key={`cancelar-${h.id_hito}`}
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={!!accionando}
-                                  onClick={() => setCancelarHito({ transaccion: t, hito: h })}
-                                >
-                                  <XCircle className="w-4 h-4 mr-1" />
-                                  Cancelar cuota #{h.numero_hito}
-                                </Button>
-                              ))}
-                          </div>
-                        )}
-                    </div>
-                  )}
                   <span className={`px-3 py-1 rounded-full text-xs font-medium ${estadoColors[t.estado] || 'text-slate-400 bg-slate-700/50'}`}>
                     {t.estado.replace('_', ' ')}
                   </span>
                 </div>
+
+                {t.hitos && t.hitos.length > 0 && (
+                  <div className="mt-4">
+                    <div className="text-xs font-medium text-slate-300 mb-1">
+                      Cuotas / Hitos ({t.hitos?.length})
+                    </div>
+                    <div className="overflow-x-auto">
+                      <div
+                        role="table"
+                        aria-label="Cuotas e hitos"
+                        className="grid min-w-[620px] grid-cols-6 gap-2 text-xs"
+                      >
+                        <div role="row" className="contents">
+                          <div role="columnheader" className="bg-slate-700/40 px-2 py-1 rounded text-center">
+                            <span className="text-slate-400">N°</span>
+                          </div>
+                          <div role="columnheader" className="bg-slate-700/40 px-2 py-1 rounded text-center">
+                            <span className="text-slate-400">Vencimiento</span>
+                          </div>
+                          <div role="columnheader" className="bg-slate-700/40 px-2 py-1 rounded text-right">
+                            <span className="text-slate-400">Valor</span>
+                          </div>
+                          <div role="columnheader" className="bg-slate-700/40 px-2 py-1 rounded text-center">
+                            <span className="text-slate-400">Estado</span>
+                          </div>
+                          <div role="columnheader" className="bg-slate-700/40 px-2 py-1 rounded text-center">
+                            <span className="text-slate-400">Cancelar</span>
+                          </div>
+                          <div role="columnheader" className="bg-slate-700/40 px-2 py-1 rounded text-center">
+                            <span className="text-slate-400">Pagar</span>
+                          </div>
+                        </div>
+                        {t.hitos?.map((h) => {
+                          const puedeCancelar =
+                            (esCliente || esProveedor) && cuotaCancelable(t, h);
+                          const puedePagar =
+                            h.estado === 'pendiente' && !h.pagado;
+                          return (
+                            <div key={h.id_hito} role="row" className="contents">
+                              <div role="cell" className="bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded flex items-center justify-center">
+                                <span className="text-cyan-400 text-center block">{h.numero_hito}</span>
+                              </div>
+                              <div
+                                role="cell"
+                                className={`bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-center flex items-center justify-center ${
+                                  h.estado === 'pendiente' ? 'text-yellow-400' : 'text-slate-400'
+                                }`}
+                              >
+                                {h.fecha_limite ? formatDate(h.fecha_limite) : '—'}
+                              </div>
+                              <div role="cell" className="bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-right flex items-center justify-end">
+                                {formatCurrency(h.monto)}
+                              </div>
+                              <div
+                                role="cell"
+                                className={`bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded text-center flex items-center justify-center ${
+                                  h.pagado
+                                    ? 'text-cyan-400'
+                                    : h.estado === 'cancelado'
+                                      ? 'text-red-400'
+                                      : h.estado === 'liberado'
+                                        ? 'text-green-400'
+                                        : h.estado === 'conformado'
+                                          ? 'text-cyan-400'
+                                          : h.estado === 'completado'
+                                            ? 'text-blue-400'
+                                            : 'text-slate-400'
+                                }`}
+                              >
+                                {h.pagado ? 'pagado' : h.estado.replace('_', ' ')}
+                              </div>
+                              <div role="cell" className="bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded flex items-center justify-center">
+                                {puedeCancelar && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={!!accionando}
+                                    title={`Cancelar cuota #${h.numero_hito}`}
+                                    onClick={() => setCancelarHito({ transaccion: t, hito: h })}
+                                    className="w-full whitespace-nowrap"
+                                  >
+                                    Cancelar
+                                  </Button>
+                                )}
+                              </div>
+                              <div role="cell" className="bg-slate-800/50 border border-slate-700/50 px-2 py-1 rounded flex items-center justify-center">
+                                {puedePagar && (
+                                  <Button
+                                    size="sm"
+                                    title={`Pagar cuota #${h.numero_hito}`}
+                                    onClick={() =>
+                                      router.push(
+                                        `/checkout?id_transaccion=${t.id_transaccion}&id_hito=${h.id_hito}`,
+                                      )
+                                    }
+                                    className="w-full whitespace-nowrap bg-cyan-500 font-semibold text-white hover:bg-cyan-400"
+                                  >
+                                    Pagar
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {mostrarEstadoInicio && (
                   <div className="mt-4 rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">

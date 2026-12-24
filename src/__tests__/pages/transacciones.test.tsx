@@ -3,6 +3,7 @@
  */
 import './setup';
 import { render, screen, act, fireEvent } from '@testing-library/react';
+import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
 import TransaccionesPage from '@/app/dashboard/transacciones/page';
 
@@ -283,9 +284,11 @@ describe('TransaccionesPage', () => {
       render(<TransaccionesPage />);
     });
 
-    fireEvent.click(
-      screen.getByRole('button', { name: /cancelar cuota #2/i }),
-    );
+    const cancelarBtns = screen.getAllByRole('button', {
+      name: /^cancelar$/i,
+    });
+    expect(cancelarBtns).toHaveLength(2);
+    fireEvent.click(cancelarBtns[0]);
 
     expect(
       screen.getByText(/también se cancelarán las cuotas posteriores: #3/i),
@@ -332,17 +335,17 @@ describe('TransaccionesPage', () => {
     });
 
     expect(
-      screen.queryByRole('button', { name: /cancelar cuota #1/i }),
+      screen.getAllByRole('button', { name: /^cancelar$/i }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole('button', { name: /^pagar$/i }),
+    ).toHaveLength(2);
+    expect(
+      screen.queryByRole('button', { name: /cancelar cuota #/i }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /cancelar cuota #2/i }),
+      screen.queryByRole('button', { name: /pagar cuota #/i }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /cancelar cuota #3/i }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /cancelar cuota #4/i }),
-    ).toBeInTheDocument();
   });
 
   it('permite al proveedor cancelar una cuota pendiente no vencida', async () => {
@@ -364,7 +367,44 @@ describe('TransaccionesPage', () => {
     });
 
     expect(
-      screen.getByRole('button', { name: /cancelar cuota #1/i }),
+      screen.getByRole('button', { name: /^cancelar$/i }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^pagar$/i }),
+    ).toHaveClass('bg-cyan-500');
+  });
+
+  it('integra Cancelar y Pagar en las columnas 5 y 6 de la tabla de cuotas', async () => {
+    const router = useRouter() as unknown as { push: jest.Mock };
+    router.push.mockClear();
+    mockearLista([
+      txBase({
+        hitos: [
+          hitoBase({
+            id_hito: 102,
+            numero_hito: 2,
+            fecha_limite: fechaFutura(),
+          }),
+        ],
+      }),
+    ]);
+    await act(async () => {
+      render(<TransaccionesPage />);
+    });
+
+    expect(
+      screen.getByRole('columnheader', { name: 'Cancelar' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: 'Pagar' }),
+    ).toBeInTheDocument();
+
+    const pagarBtn = screen.getByRole('button', { name: /^pagar$/i });
+    expect(pagarBtn).toHaveClass('bg-cyan-500');
+    fireEvent.click(pagarBtn);
+
+    expect(router.push).toHaveBeenCalledWith(
+      '/checkout?id_transaccion=tx-1&id_hito=102',
+    );
   });
 });

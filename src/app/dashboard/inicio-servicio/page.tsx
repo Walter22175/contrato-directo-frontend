@@ -327,7 +327,7 @@ export default function InicioServicioPage() {
                           {estimada ? (
                             <>
                               {formatDateTime(estimada.toISOString())}{' '}
-                              <span className="text-cyan-300">
+                              <span className="font-bold text-yellow-400">
                                 ({formatCurrency(liberacionAnticipo)})
                               </span>
                             </>
