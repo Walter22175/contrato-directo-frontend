@@ -89,6 +89,10 @@ const sortOptions: { value: SortOption; label: string }[] = [
 ];
 
 const SORT_VALUES = sortOptions.map((o) => o.value);
+const ANTIGUEDAD_VALUES = antiguedadOptions.map((o) => o.value);
+const DISTINTIVO_VALUES = distintivoOptions.map((o) => o.value);
+const PRECIO_VALUES = precioOptions.map((o) => o.value);
+const DISPONIBILIDAD_VALUES = disponibilidadOptions.map((o) => o.value);
 
 const STORAGE_KEY = 'proveedores_preferencias';
 
@@ -101,6 +105,32 @@ const filtrosIniciales: Filters = {
   distintivo: '',
   disponibilidad: '',
 };
+
+function sanitizarFiltros(value: unknown): Filters {
+  if (!value || typeof value !== 'object') return { ...filtrosIniciales };
+  const raw = value as Record<string, unknown>;
+  return {
+    busqueda: typeof raw.busqueda === 'string' ? raw.busqueda : '',
+    categorias: Array.isArray(raw.categorias)
+      ? raw.categorias.filter((c): c is number => typeof c === 'number' && Number.isFinite(c))
+      : [],
+    valoracionMin: typeof raw.valoracionMin === 'number' && Number.isFinite(raw.valoracionMin)
+      ? Math.min(5, Math.max(0, raw.valoracionMin))
+      : 0,
+    rangoPrecio: typeof raw.rangoPrecio === 'string' && PRECIO_VALUES.includes(raw.rangoPrecio)
+      ? raw.rangoPrecio
+      : '',
+    antiguedad: typeof raw.antiguedad === 'string' && ANTIGUEDAD_VALUES.includes(raw.antiguedad)
+      ? raw.antiguedad
+      : '',
+    distintivo: typeof raw.distintivo === 'string' && DISTINTIVO_VALUES.includes(raw.distintivo)
+      ? raw.distintivo
+      : '',
+    disponibilidad: typeof raw.disponibilidad === 'string' && DISPONIBILIDAD_VALUES.includes(raw.disponibilidad)
+      ? raw.disponibilidad
+      : '',
+  };
+}
 
 function formatearAntiguedad(meses?: number) {
   const total = meses || 0;
@@ -131,27 +161,39 @@ export default function ProveedoresPage() {
   const [filters, setFilters] = useState<Filters>(filtrosIniciales);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.filters && typeof parsed.filters === 'object') {
-          setFilters({ ...filtrosIniciales, ...parsed.filters });
+    const params = new URLSearchParams(window.location.search);
+    const ordenUrl = params.get('ordenar_por');
+    const sortUrl = ordenUrl && SORT_VALUES.includes(ordenUrl as SortOption)
+      ? (ordenUrl as SortOption)
+      : null;
+    const dirUrl = params.get('orden_direccion');
+
+    if (sortUrl) {
+      setFilters({ ...filtrosIniciales });
+      setSortBy(sortUrl);
+      setSortDir(dirUrl === 'asc' || dirUrl === 'desc' ? dirUrl : 'desc');
+    } else {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.filters && typeof parsed.filters === 'object') {
+            setFilters(sanitizarFiltros(parsed.filters));
+          }
+          if (SORT_VALUES.includes(parsed?.sortBy)) setSortBy(parsed.sortBy);
+          if (parsed?.sortDir === 'asc' || parsed?.sortDir === 'desc') setSortDir(parsed.sortDir);
         }
-        if (SORT_VALUES.includes(parsed?.sortBy)) setSortBy(parsed.sortBy);
-        if (parsed?.sortDir === 'asc' || parsed?.sortDir === 'desc') setSortDir(parsed.sortDir);
-      }
+      } catch {}
+    }
+
+    try {
       const hist = localStorage.getItem('proveedores_historial');
       if (hist) {
         const parsedHist = JSON.parse(hist);
         if (Array.isArray(parsedHist)) setHistorial(parsedHist);
       }
-
-      const ordenUrl = new URLSearchParams(window.location.search).get('ordenar_por');
-      if (ordenUrl && SORT_VALUES.includes(ordenUrl as SortOption)) {
-        setSortBy(ordenUrl as SortOption);
-      }
     } catch {}
+
     setPrefsListas(true);
   }, []);
 

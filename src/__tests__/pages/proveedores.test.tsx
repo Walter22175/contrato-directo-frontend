@@ -160,12 +160,155 @@ describe('ProveedoresPage', () => {
     const llamadasProveedores = apiGetMock.mock.calls.filter(([url]) => url === '/proveedores');
     expect(llamadasProveedores).toHaveLength(1);
     expect(llamadasProveedores[0][1]).toEqual({
-      params: expect.objectContaining({ ordenar_por: 'ranking', orden_direccion: 'asc' }),
+      params: expect.objectContaining({ ordenar_por: 'ranking', orden_direccion: 'desc' }),
     });
 
     const prefs = JSON.parse(localStorage.getItem('proveedores_preferencias') || '{}');
     expect(prefs.sortBy).toBe('ranking');
-    expect(prefs.sortDir).toBe('asc');
+    expect(prefs.sortDir).toBe('desc');
+  });
+
+  it('ignora filtros guardados al entrar desde un enlace de ranking', async () => {
+    localStorage.setItem(
+      'proveedores_preferencias',
+      JSON.stringify({
+        filters: {
+          busqueda: 'inexistente',
+          categorias: [99],
+          valoracionMin: 5,
+          rangoPrecio: 'alto',
+          antiguedad: '12+',
+          distintivo: 'destacado',
+          disponibilidad: 'si',
+        },
+        sortBy: 'nombre',
+        sortDir: 'asc',
+      })
+    );
+    window.history.replaceState({}, '', '/proveedores?ordenar_por=ranking');
+    apiGetMock.mockImplementation((url: string) => {
+      if (url === '/proveedores') {
+        return Promise.resolve(respuestaProveedores([proveedorMock('prov-1', 'Proveedor Ranking')]));
+      }
+      if (url === '/catalogo/categorias') return Promise.resolve(respuestaCategorias());
+      if (url === '/perfiles/cliente/historial-busquedas') {
+        return Promise.resolve(respuestaHistorial());
+      }
+      return Promise.resolve({ data: { statusCode: 200, timestamp: '', data: {} } });
+    });
+
+    await act(async () => {
+      render(<ProveedoresPage />);
+    });
+
+    expect(await screen.findByText('Proveedor Ranking')).toBeInTheDocument();
+    const llamadaProveedores = apiGetMock.mock.calls.find(([url]) => url === '/proveedores');
+    const params = llamadaProveedores?.[1]?.params as Record<string, unknown>;
+    expect(params).toEqual(expect.objectContaining({ ordenar_por: 'ranking', orden_direccion: 'desc' }));
+    expect(params.q).toBeUndefined();
+    expect(params.id_categorias).toBeUndefined();
+    expect(params.valoracion_minima).toBeUndefined();
+    expect(params.rango_precio).toBeUndefined();
+    expect(params.antiguedad_min_meses).toBeUndefined();
+    expect(params.destacado).toBeUndefined();
+    expect(params.disponible).toBeUndefined();
+
+    const prefs = JSON.parse(localStorage.getItem('proveedores_preferencias') || '{}');
+    expect(prefs.filters.busqueda).toBe('');
+    expect(prefs.filters.categorias).toEqual([]);
+    expect(prefs.filters.valoracionMin).toBe(0);
+    expect(prefs.filters.disponibilidad).toBe('');
+  });
+
+  it('sanea preferencias guardadas con formato inválido', async () => {
+    localStorage.setItem(
+      'proveedores_preferencias',
+      JSON.stringify({
+        filters: {
+          busqueda: 123,
+          categorias: 'no-es-lista',
+          valoracionMin: 'cinco',
+          rangoPrecio: 'desconocido',
+          antiguedad: 'siempre',
+          distintivo: 'otro',
+          disponibilidad: 'tal vez',
+        },
+        sortBy: 'invalido',
+        sortDir: 'arriba',
+      })
+    );
+    apiGetMock.mockImplementation((url: string) => {
+      if (url === '/proveedores') {
+        return Promise.resolve(respuestaProveedores([proveedorMock('prov-1', 'Proveedor Saneado')]));
+      }
+      if (url === '/catalogo/categorias') return Promise.resolve(respuestaCategorias());
+      if (url === '/perfiles/cliente/historial-busquedas') {
+        return Promise.resolve(respuestaHistorial());
+      }
+      return Promise.resolve({ data: { statusCode: 200, timestamp: '', data: {} } });
+    });
+
+    await act(async () => {
+      render(<ProveedoresPage />);
+    });
+
+    expect(await screen.findByText('Proveedor Saneado')).toBeInTheDocument();
+    const llamadaProveedores = apiGetMock.mock.calls.find(([url]) => url === '/proveedores');
+    const params = llamadaProveedores?.[1]?.params as Record<string, unknown>;
+    expect(params).toEqual(expect.objectContaining({ ordenar_por: 'valoracion', orden_direccion: 'desc' }));
+    expect(params.q).toBeUndefined();
+    expect(params.id_categorias).toBeUndefined();
+    expect(params.valoracion_minima).toBeUndefined();
+  });
+
+  it('conserva filtros guardados válidos cuando no hay orden en la URL', async () => {
+    localStorage.setItem(
+      'proveedores_preferencias',
+      JSON.stringify({
+        filters: {
+          busqueda: 'plomero',
+          categorias: [3],
+          valoracionMin: 4,
+          rangoPrecio: 'medio',
+          antiguedad: '6-12',
+          distintivo: 'verificado',
+          disponibilidad: 'si',
+        },
+        sortBy: 'nombre',
+        sortDir: 'asc',
+      })
+    );
+    apiGetMock.mockImplementation((url: string) => {
+      if (url === '/proveedores') {
+        return Promise.resolve(respuestaProveedores([proveedorMock('prov-1', 'Proveedor Filtrado')]));
+      }
+      if (url === '/catalogo/categorias') return Promise.resolve(respuestaCategorias());
+      if (url === '/perfiles/cliente/historial-busquedas') {
+        return Promise.resolve(respuestaHistorial());
+      }
+      return Promise.resolve({ data: { statusCode: 200, timestamp: '', data: {} } });
+    });
+
+    await act(async () => {
+      render(<ProveedoresPage />);
+    });
+
+    expect(await screen.findByText('Proveedor Filtrado')).toBeInTheDocument();
+    const llamadaProveedores = apiGetMock.mock.calls.find(([url]) => url === '/proveedores');
+    expect(llamadaProveedores?.[1]).toEqual({
+      params: expect.objectContaining({
+        q: 'plomero',
+        id_categorias: '3',
+        valoracion_minima: 4,
+        rango_precio: 'medio',
+        antiguedad_min_meses: 6,
+        antiguedad_max_meses: 12,
+        verificado: true,
+        disponible: true,
+        ordenar_por: 'nombre',
+        orden_direccion: 'asc',
+      }),
+    });
   });
 
   it('mantiene los resultados visibles mientras recarga por cambio de orden', async () => {
