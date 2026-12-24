@@ -37,6 +37,13 @@ interface RespuestaLista<T> {
   meta?: Partial<MetaBusqueda>;
 }
 
+interface ServicioSugerencia {
+  id_servicio: number;
+  nombre: string;
+  id_categoria?: number;
+  categoria?: { nombre?: string };
+}
+
 type SortOption = 'valoracion' | 'nombre' | 'antiguedad' | 'transacciones' | 'ranking';
 type SortDir = 'asc' | 'desc';
 
@@ -132,6 +139,10 @@ function sanitizarFiltros(value: unknown): Filters {
   };
 }
 
+function normalizarBusqueda(valor: string) {
+  return valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 function formatearAntiguedad(meses?: number) {
   const total = meses || 0;
   if (total < 1) return 'Menos de 1 mes';
@@ -147,6 +158,7 @@ export default function ProveedoresPage() {
   const [proveedores, setProveedores] = useState<ProveedorLista[]>([]);
   const [meta, setMeta] = useState<MetaBusqueda | null>(null);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [servicios, setServicios] = useState<ServicioSugerencia[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
@@ -195,6 +207,21 @@ export default function ProveedoresPage() {
     } catch {}
 
     setPrefsListas(true);
+  }, []);
+
+  useEffect(() => {
+    let cancelado = false;
+    api
+      .get('/servicios', { params: { activo: true } })
+      .then((res) => {
+        const data = extractData<RespuestaLista<ServicioSugerencia> | ServicioSugerencia[]>(res);
+        const lista = Array.isArray(data) ? data : data?.data || [];
+        if (!cancelado) setServicios(lista);
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
   }, []);
 
   // CP-019: con sesión iniciada el historial vive en el backend; sin sesión
@@ -350,12 +377,20 @@ export default function ProveedoresPage() {
   const handleSearch = (value: string) => {
     setFilters((f) => ({ ...f, busqueda: value }));
     if (value.length >= 2) {
-      const nombres = proveedores
-        .map((p) => [p.nombre, p.apellido, p.rubro_principal].filter(Boolean))
-        .flat()
-        .filter((n): n is string => Boolean(n))
-        .filter((n) => n.toLowerCase().includes(value.toLowerCase()));
-      setSugerencias([...new Set(nombres)].slice(0, 5));
+      const consulta = normalizarBusqueda(value);
+      const candidatos = [
+        ...categorias.map((c) => c.nombre),
+        ...servicios.map((s) => s.nombre),
+        ...proveedores.flatMap((p) => [p.nombre, p.apellido, p.rubro_principal]),
+      ].filter((n): n is string => Boolean(n));
+      const coincidencias = [...new Set(candidatos)]
+        .filter((n) => normalizarBusqueda(n).includes(consulta))
+        .sort((a, b) => {
+          const aInicia = normalizarBusqueda(a).startsWith(consulta) ? 0 : 1;
+          const bInicia = normalizarBusqueda(b).startsWith(consulta) ? 0 : 1;
+          return aInicia - bInicia || a.localeCompare(b, 'es');
+        });
+      setSugerencias(coincidencias.slice(0, 6));
       setShowSugerencias(true);
     } else {
       setShowSugerencias(false);
@@ -392,7 +427,7 @@ export default function ProveedoresPage() {
       <div className="bg-slate-900/50 border-b border-slate-800 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <h1 className="text-3xl font-bold text-white mb-2">Encontrá tu Proveedor</h1>
-          <p className="text-slate-400 mb-6">Buscá por nombre, rubro o servicio</p>
+          <p className="text-slate-400 mb-6">Buscá por nombre, categoría, rubro o servicio</p>
 
           {/* Search bar */}
           <div className="flex gap-3">
@@ -400,7 +435,7 @@ export default function ProveedoresPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
               <input
                 type="text"
-                placeholder="Buscar proveedores..."
+                placeholder="Buscar por nombre, categoría o servicio..."
                 value={filters.busqueda}
                 onChange={(e) => handleSearch(e.target.value)}
                 onBlur={() => setTimeout(() => setShowSugerencias(false), 200)}

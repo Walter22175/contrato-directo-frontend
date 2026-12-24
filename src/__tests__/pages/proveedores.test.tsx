@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import './setup';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import ProveedoresPage from '@/app/proveedores/page';
 import api from '@/lib/api';
 
@@ -68,7 +68,7 @@ describe('ProveedoresPage', () => {
       render(<ProveedoresPage />);
     });
     expect(screen.getByText('Encontrá tu Proveedor')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Buscar proveedores...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Buscar por nombre, categoría o servicio...')).toBeInTheDocument();
   });
 
   it('shows stats bar', async () => {
@@ -110,7 +110,7 @@ describe('ProveedoresPage', () => {
     await act(async () => {
       render(<ProveedoresPage />);
     });
-    const input = screen.getByPlaceholderText('Buscar proveedores...');
+    const input = screen.getByPlaceholderText('Buscar por nombre, categoría o servicio...');
     await act(async () => {
       fireEvent.change(input, { target: { value: 'gomeria' } });
     });
@@ -352,6 +352,74 @@ describe('ProveedoresPage', () => {
       resolverSegundo?.(respuestaProveedores([proveedorMock('prov-2', 'Proveedor Reordenado')]));
     });
     expect(await screen.findByText('Proveedor Reordenado')).toBeInTheDocument();
+  });
+
+  it('sugiere categorías y servicios al escribir en el buscador', async () => {
+    apiGetMock.mockImplementation((url: string) => {
+      if (url === '/proveedores') {
+        return Promise.resolve(respuestaProveedores([proveedorMock('prov-1', 'Proveedor Base')]));
+      }
+      if (url === '/catalogo/categorias') {
+        return Promise.resolve({
+          data: {
+            statusCode: 200,
+            timestamp: '',
+            data: { data: [{ id_categoria: 3, nombre: 'Mascotas' }], meta: { total: 1 } },
+          },
+        });
+      }
+      if (url === '/servicios') {
+        return Promise.resolve({
+          data: {
+            statusCode: 200,
+            timestamp: '',
+            data: {
+              data: [
+                { id_servicio: 21, nombre: 'Peluquería Canina', id_categoria: 3 },
+                { id_servicio: 25, nombre: 'Paseos', id_categoria: 3 },
+              ],
+              meta: { total: 2 },
+            },
+          },
+        });
+      }
+      return Promise.resolve({ data: { statusCode: 200, timestamp: '', data: {} } });
+    });
+
+    await act(async () => {
+      render(<ProveedoresPage />);
+    });
+
+    const input = screen.getByPlaceholderText('Buscar por nombre, categoría o servicio...');
+
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'pelu' } });
+    });
+    expect(screen.getByRole('button', { name: 'Peluquería Canina' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'masc' } });
+    });
+    expect(screen.getByRole('button', { name: 'Mascotas' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'peluqueria' } });
+    });
+    expect(screen.getByRole('button', { name: 'Peluquería Canina' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.mouseDown(screen.getByRole('button', { name: 'Peluquería Canina' }));
+    });
+    expect(input).toHaveValue('Peluquería Canina');
+
+    await waitFor(() => {
+      const ultimaLlamada = apiGetMock.mock.calls
+        .filter(([url]) => url === '/proveedores')
+        .at(-1);
+      expect(ultimaLlamada?.[1]).toEqual({
+        params: expect.objectContaining({ q: 'Peluquería Canina' }),
+      });
+    });
   });
 
   it('ignora respuestas viejas cuando se cambia el orden varias veces', async () => {
