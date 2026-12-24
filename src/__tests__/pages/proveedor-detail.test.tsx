@@ -49,4 +49,42 @@ describe('ProveedorDetailPage', () => {
     });
     expect(screen.getByText('Volver a proveedores')).toBeInTheDocument();
   });
+
+  it('muestra la unidad de medida en los servicios del proveedor', async () => {
+    apiGetMock.mockResolvedValue({
+      data: {
+        statusCode: 200,
+        timestamp: '',
+        data: {
+          id_usuario: '10',
+          nombre: 'Ana',
+          apellido: 'Pérez',
+          sello_verificado: true,
+          proveedor_destacado: false,
+          cantidad_valoraciones: 0,
+          antiguedad_meses: 3,
+          servicios: [
+            {
+              id_servicio_proveedor: 1,
+              id_servicio: 2,
+              nombre: 'Limpieza de hogar',
+              categoria: 'Hogar',
+              precio_estimado: 15000,
+              moneda: 'ARS',
+              unidad_medida: 'hora',
+              descripcion_personalizada: 'Limpieza profunda',
+              disponible: true,
+            },
+          ],
+          valoraciones: [],
+        },
+      },
+    });
+
+    await act(async () => {
+      render(<ProveedorDetailPage />);
+    });
+
+    expect(screen.getByText('ARS · Por Hora')).toBeInTheDocument();
+  });
 });

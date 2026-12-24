@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { LlaveIcon } from '@/components/ui/LlaveIcon';
 import { useAuthStore } from '@/store/auth';
+import { etiquetaUnidadMedida } from '@/lib/utils';
+import type { ServicioProveedor } from '@/types';
 
 interface ServicioPublicado {
   id_servicio_proveedor: number;
@@ -19,6 +21,7 @@ interface ServicioPublicado {
   categoria?: string;
   precio_estimado?: number | null;
   moneda?: string;
+  unidad_medida?: ServicioProveedor['unidad_medida'] | null;
   descripcion_personalizada?: string;
   disponible: boolean;
 }
@@ -205,7 +208,9 @@ export default function ServiciosDelProveedorPage() {
                         ${Number(s.precio_estimado).toLocaleString('es-AR')}
                       </p>
                     )}
-                    <p className="text-xs text-slate-500">{s.moneda || 'ARS'}</p>
+                    <p className="text-xs text-slate-500">
+                      {[s.moneda || 'ARS', etiquetaUnidadMedida(s.unidad_medida)].filter(Boolean).join(' · ')}
+                    </p>
                   </div>
                   {esMismoProveedor ? (
                     <Button

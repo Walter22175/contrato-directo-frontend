@@ -5,6 +5,22 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+export const UNIDADES_MEDIDA = [
+  { valor: 'hora', etiqueta: 'Por Hora' },
+  { valor: 'm2', etiqueta: 'Por m2' },
+  { valor: 'm3', etiqueta: 'Por m3' },
+  { valor: 'boca', etiqueta: 'Por Boca' },
+  { valor: 'sitio', etiqueta: 'Acordado en Sitio' },
+  { valor: 'dia', etiqueta: 'Por Día' },
+  { valor: 'semana', etiqueta: 'Por Semana' },
+  { valor: 'mes', etiqueta: 'Por Mes' },
+] as const;
+
+export function etiquetaUnidadMedida(unidad?: string | null): string {
+  if (!unidad) return '';
+  return UNIDADES_MEDIDA.find((u) => u.valor === unidad)?.etiqueta ?? unidad;
+}
+
 export function formatCurrency(amount: number, currency = 'ARS'): string {
   return new Intl.NumberFormat('es-AR', {
     style: 'currency',

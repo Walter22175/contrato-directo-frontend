@@ -1,4 +1,9 @@
-import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils';
+import {
+  etiquetaUnidadMedida,
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+} from '@/lib/utils';
 
 describe('Utils', () => {
   describe('formatCurrency', () => {
@@ -35,6 +40,26 @@ describe('Utils', () => {
     it('formats a valid datetime string', () => {
       const result = formatDateTime('2026-01-15T10:30:00Z');
       expect(result).toBeTruthy();
+    });
+  });
+
+  describe('etiquetaUnidadMedida', () => {
+    it.each([
+      ['hora', 'Por Hora'],
+      ['m2', 'Por m2'],
+      ['m3', 'Por m3'],
+      ['boca', 'Por Boca'],
+      ['sitio', 'Acordado en Sitio'],
+      ['dia', 'Por Día'],
+      ['semana', 'Por Semana'],
+      ['mes', 'Por Mes'],
+    ])('traduce %s a %s', (unidad, etiqueta) => {
+      expect(etiquetaUnidadMedida(unidad)).toBe(etiqueta);
+    });
+
+    it('devuelve vacío cuando no hay unidad', () => {
+      expect(etiquetaUnidadMedida()).toBe('');
+      expect(etiquetaUnidadMedida(null)).toBe('');
     });
   });
 });

@@ -8,7 +8,7 @@ import { Card, CardTitle } from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import api, { extractData } from '@/lib/api';
 import { iconoServicio } from '@/lib/iconos';
-import { formatCurrency } from '@/lib/utils';
+import { etiquetaUnidadMedida, formatCurrency } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
 import { Shield, ArrowLeft, MessageSquare, Loader2, Send, X, BadgeCheck } from 'lucide-react';
 import { LlaveIcon } from '@/components/ui/LlaveIcon';
@@ -220,9 +220,16 @@ export default function ServicioDetallePage() {
                       </div>
                       <div className="text-right">
                         {sp.precio_estimado && (
-                          <p className="text-lg font-bold text-cyan-400">
-                            {formatCurrency(sp.precio_estimado)}
-                          </p>
+                          <>
+                            <p className="text-lg font-bold text-cyan-400">
+                              {formatCurrency(sp.precio_estimado)}
+                            </p>
+                            {etiquetaUnidadMedida(sp.unidad_medida) && (
+                              <p className="text-xs text-slate-400">
+                                {etiquetaUnidadMedida(sp.unidad_medida)}
+                              </p>
+                            )}
+                          </>
                         )}
                         <div className="flex items-center gap-1 text-sm text-slate-400">
                           <LlaveIcon className="w-4 h-4 text-yellow-400" />
